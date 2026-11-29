@@ -1,0 +1,33 @@
+---
+description: Pocket web/API git, PR, release, and deploy workflow
+alwaysApply: true
+---
+
+# Application workflow (web + API)
+
+## Branches
+- Integration branch: `development` until Ayush explicitly asks to create `develop`.
+- Work only on `feature/*`, `bugfix/*`, or `hotfix/*` — one concern per branch.
+- Ask before switching to any branch other than the named task branch.
+- Never push or merge to `main` without explicit approval.
+
+## PRs
+- Open each branch as a PR into `development` only.
+- Use Conventional Commits (`feat:`, `fix:`, `chore:`, …).
+- Keep PRs small and easy to read.
+- Do not merge PRs unless Ayush explicitly asks.
+
+## Release
+- A release is not “push to main.” Ship via approved `development` → `main`, then a GitHub Release tag on that `main` commit.
+- Tag only commits already on `main` (example: `v1.0.0` / Pocket 1.0).
+- Release notes: only shipped work — do not invent features.
+- Do not force-merge unrelated open feature/bugfix PRs as part of a release.
+
+## Deploy / ops
+- Keep `pocket-auth-worker` autoDeploy **off**.
+- Normal `pocket-api` / web deploys must not restart the auth worker.
+- Gateway and worker must share the same `SESSION_SECRET`.
+
+## Checks (every app PR)
+- Typecheck, unit tests, and production build.
+- ESLint when the repo has an eslint config.
