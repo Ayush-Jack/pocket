@@ -1,0 +1,33 @@
+---
+description: Pocket mobile app branch, PR, API, and store release workflow
+alwaysApply: true
+---
+
+# Mobile app workflow
+
+## Branches
+- Same integration ladder as the app: feature branch → PR → `development`.
+- Names: `feature/mobile-*`, `bugfix/mobile-*`, `hotfix/mobile-*`.
+- Do not mix mobile UI with unrelated web/API changes in one PR (one concern).
+- Prefer monorepo layout `apps/mobile` when the app is added; reuse `packages/*` contracts.
+
+## PRs
+- Target `development` only. Conventional Commits: `feat(mobile):`, `fix(mobile):`.
+- State platforms touched (iOS / Android), API dependencies, and store impact.
+- Do not merge unless Ayush explicitly asks. Never push to `main` without approval.
+
+## API contract
+- Mobile talks to the public API **gateway**, not the auth worker directly.
+- Breaking API changes: land the API PR on `development` first, then the mobile PR.
+- Never put `SESSION_SECRET` or server secrets in the mobile binary.
+
+## Release / store
+- GitHub tag on `main` and store version should stay aligned (e.g. marketing `1.1.0`).
+- Store `versionName` / short version tracks that marketing version; bump build number separately.
+- Submit or promote Play/App Store builds only with explicit approval — do not auto-submit.
+- Hotfix: `hotfix/mobile-*` → PR → `development` → (approve) → `main` → new build/tag if needed.
+
+## Checks (every mobile PR)
+- Mobile typecheck/lint and unit tests where present.
+- At least one platform smoke build (iOS or Android).
+- Login / upload / download against the real gateway URL, not localhost-only assumptions.

@@ -202,11 +202,43 @@ async function proxyToAuthWorker(request: IncomingMessage, response: ServerRespo
   }
   const incoming = new URL(request.url ?? '/', 'http://localhost')
   const target = new URL(incoming.pathname + incoming.search, app.authWorkerUrl)
+  const method = (request.method ?? 'GET').toUpperCase()
+  const idempotent = method === 'GET' || method === 'HEAD' || method === 'OPTIONS'
+  // Free Render workers take a while to wake; retry idempotent auth probes a few times.
+  const attempts = idempotent ? 3 : 1
+
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const outcome = await attemptAuthWorkerProxy(request, response, target, { idempotent, attempt, attempts })
+    if (outcome === 'done') return
+    if (attempt < attempts) {
+      await sleep(800 * attempt)
+    }
+  }
+
+  if (!response.headersSent) {
+    sendJson(response, 502, {
+      ok: false,
+      code: 'UPSTREAM_FAILED',
+      message: 'Auth worker is unavailable.',
+    })
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function attemptAuthWorkerProxy(
+  request: IncomingMessage,
+  response: ServerResponse,
+  target: URL,
+  options: { idempotent: boolean; attempt: number; attempts: number },
+): Promise<'done' | 'retry'> {
   const secure = target.protocol === 'https:'
   const headers: OutgoingHttpHeaders = { ...request.headers }
   delete headers.host
 
-  await new Promise<void>((resolve) => {
+  return new Promise<'done' | 'retry'>((resolve) => {
     const proxy = (secure ? httpsRequest : httpRequest)(
       {
         protocol: target.protocol,
@@ -215,28 +247,52 @@ async function proxyToAuthWorker(request: IncomingMessage, response: ServerRespo
         path: `${target.pathname}${target.search}`,
         method: request.method,
         headers,
+        timeout: 45_000,
       },
       (upstream) => {
-        response.writeHead(upstream.statusCode ?? 502, upstream.headers)
+        const status = upstream.statusCode ?? 502
+        // Render may return a platform HTML 502 while the free worker is still booting.
+        if (
+          options.idempotent &&
+          options.attempt < options.attempts &&
+          (status === 502 || status === 503 || status === 504)
+        ) {
+          upstream.resume()
+          resolve('retry')
+          return
+        }
+        response.writeHead(status, upstream.headers)
         upstream.pipe(response)
-        upstream.on('end', () => resolve())
+        upstream.on('end', () => resolve('done'))
+        upstream.on('error', () => {
+          if (!response.writableEnded) response.end()
+          resolve('done')
+        })
       },
     )
 
+    proxy.on('timeout', () => {
+      proxy.destroy()
+    })
+
     proxy.on('error', () => {
+      if (options.idempotent && options.attempt < options.attempts && !response.headersSent) {
+        resolve('retry')
+        return
+      }
       if (!response.headersSent) {
         sendJson(response, 502, {
           ok: false,
           code: 'UPSTREAM_FAILED',
           message: 'Auth worker is unavailable.',
         })
-      } else {
+      } else if (!response.writableEnded) {
         response.end()
       }
-      resolve()
+      resolve('done')
     })
 
-    if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') {
+    if (options.idempotent) {
       proxy.end()
     } else {
       request.pipe(proxy)

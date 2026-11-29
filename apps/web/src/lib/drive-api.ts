@@ -91,15 +91,47 @@ const signedOut: AuthStatus = {
   retry: false,
 }
 
-async function readJson<T>(pathname: string, init?: RequestInit): Promise<DriveResult<T>> {
+/** Shown when the gateway/worker is cold, restarting, or briefly unreachable. */
+const API_UNAVAILABLE = 'The drive API is temporarily unavailable. Retrying…'
+const API_DOWN_LOCAL = 'The drive API is not running. Start it with npm run dev.'
+
+function apiUnavailableMessage(): string {
+  const base = process.env.API_URL?.trim() ?? ''
+  if (!base || /localhost|127\.0\.0\.1/i.test(base)) return API_DOWN_LOCAL
+  return API_UNAVAILABLE
+}
+
+function isTransientHttpStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500
+}
+
+interface JsonResult<T> extends DriveResult<T> {
+  transient?: boolean
+}
+
+async function readJson<T>(pathname: string, init?: RequestInit): Promise<JsonResult<T>> {
   try {
     const response = await api(pathname, init)
-    return { ok: true, data: (await response.json()) as T }
+    const text = await response.text()
+    try {
+      const data = JSON.parse(text) as T
+      return {
+        ok: true,
+        data,
+        transient: isTransientHttpStatus(response.status),
+      }
+    } catch {
+      return {
+        ok: false,
+        message: apiUnavailableMessage(),
+        transient: isTransientHttpStatus(response.status) || response.status === 0,
+      }
+    }
   } catch (error) {
     if (error instanceof Error && error.message === 'SESSION_SECRET is missing') {
       return { ok: false, message: 'Set SESSION_SECRET before opening the drive.' }
     }
-    return { ok: false, message: 'The drive API is not running. Start it with npm run dev.' }
+    return { ok: false, message: apiUnavailableMessage(), transient: true }
   }
 }
 
@@ -122,9 +154,25 @@ export async function getAuthStatus(startSignIn = false): Promise<AuthStatus> {
     hint?: string | null
     delivery?: string | null
     retry?: boolean
+    code?: string
     message?: string
   }>(startSignIn ? '/api/auth?start=1' : '/api/auth')
   if (!result.ok || !result.data?.ok) {
+    const code = result.data?.code
+    const transient = result.transient === true || code === 'UPSTREAM_FAILED'
+    // Free-tier cold starts and gateway→worker blips look like a hard outage if we
+    // freeze on "offline". Treat them as "starting" so the login form keeps polling.
+    if (transient) {
+      return {
+        ok: true,
+        ready: false,
+        step: 'starting',
+        hint: null,
+        delivery: null,
+        retry: false,
+        message: result.data?.message ?? result.message ?? API_UNAVAILABLE,
+      }
+    }
     return {
       ok: false,
       ready: false,
@@ -132,7 +180,7 @@ export async function getAuthStatus(startSignIn = false): Promise<AuthStatus> {
       hint: null,
       delivery: null,
       retry: false,
-      message: result.data?.message ?? result.message ?? 'The drive API is not running. Start it with npm run dev.',
+      message: result.data?.message ?? result.message ?? apiUnavailableMessage(),
     }
   }
   return {
@@ -221,7 +269,7 @@ export async function uploadDriveFile(
     if (error instanceof Error && error.message === 'Sign in on this device first.') {
       return { ok: false, message: error.message }
     }
-    return { ok: false, message: 'The drive API is not running. Start it with npm run dev.' }
+    return { ok: false, message: apiUnavailableMessage() }
   }
 }
 
@@ -261,13 +309,13 @@ async function postUpload(
           try {
             resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as { ok?: boolean; file?: DriveFile; message?: string })
           } catch {
-            reject(new Error('The drive API is not running. Start it with npm run dev.'))
+            reject(new Error(apiUnavailableMessage()))
           }
         })
       },
     )
     req.on('timeout', () => req.destroy(new Error('The file was not saved.')))
-    req.on('error', () => reject(new Error('The drive API is not running. Start it with npm run dev.')))
+    req.on('error', () => reject(new Error(apiUnavailableMessage())))
     Readable.fromWeb(body as import('node:stream/web').ReadableStream).pipe(req)
   })
 }
