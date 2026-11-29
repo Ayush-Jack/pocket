@@ -89,8 +89,8 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
     return
   }
   try {
-    if (request.method === 'GET' && pathName === '/health') {
-      sendJson(response, 200, { ok: true })
+    if (request.method === 'GET' && (pathName === '/health' || pathName === '/keepalive')) {
+      handleKeepAlive(response, app)
       return
     }
     if (app.mode === 'gateway' && pathName.startsWith('/api/')) {
@@ -663,6 +663,17 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   const payload = JSON.stringify(body)
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
   response.end(payload)
+}
+
+function handleKeepAlive(response: ServerResponse, app: AppContext): void {
+  // Public ping for UptimeRobot / Render free keep-awake. Never mutates auth cookies or TDLib logins.
+  const pulse = app.mode === 'worker' || app.mode === 'all' ? app.sessions.heartbeat() : { live: 0, ready: 0 }
+  sendJson(response, 200, {
+    ok: true,
+    mode: app.mode,
+    liveSessions: pulse.live,
+    readySessions: pulse.ready,
+  })
 }
 
 function readServiceMode(): ServiceMode {
