@@ -23,7 +23,7 @@ export function MediaTile({ file, client, onOpen }: { file: DriveFile; client: P
         </View>
       ) : (
         <Image
-          source={{ uri: client.fileUrl(file.id, 'preview'), headers: client.authHeaders }}
+          source={{ uri: client.fileUrl(file.id, 'preview'), headers: client.authHeaders() }}
           style={styles.media}
           contentFit="cover"
           transition={200}

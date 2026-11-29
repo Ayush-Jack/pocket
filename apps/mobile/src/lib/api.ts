@@ -1,4 +1,3 @@
-import { SESSION_COOKIE, isSessionId } from './session'
 import type { Account, DriveFile } from './files'
 
 export interface AuthStatus {
@@ -22,20 +21,16 @@ export interface Result<T> {
   message?: string
 }
 
-export interface UploadTarget {
-  uploadUrl: string
-  ticket: string
-}
-
 export const API_UNAVAILABLE = 'The drive API is temporarily unavailable. Retrying…'
+export const SIGNED_OUT_MESSAGE = 'This device was signed out. Sign in again.'
 
 /**
- * Validates EXPO_PUBLIC_API_URL. It is the public Pocket origin (the web app), which
- * holds SESSION_SECRET server-side and forwards to the API gateway. Nothing secret ships in the app.
+ * Validates EXPO_PUBLIC_API_URL. It is the public pocket-api gateway. The app authenticates with
+ * its own revocable device token; SESSION_SECRET stays on the servers.
  */
 export function normalizeBaseUrl(raw: string | undefined): string {
   const value = raw?.trim()
-  if (!value) throw new Error('Set EXPO_PUBLIC_API_URL to your Pocket URL.')
+  if (!value) throw new Error('Set EXPO_PUBLIC_API_URL to your Pocket API gateway URL.')
   let url: URL
   try {
     url = new URL(value)
@@ -48,37 +43,100 @@ export function normalizeBaseUrl(raw: string | undefined): string {
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
 }
 
-function isLoopback(hostname: string): boolean {
-  return hostname === 'localhost' || hostname === '127.0.0.1'
+export interface DeviceInfo {
+  name: string
+  platform: 'ios' | 'android'
+}
+
+/** True when the gateway no longer accepts this device token (revoked, unknown, or malformed). */
+export function isSignedOutResponse(status: number, body: string): boolean {
+  if (status !== 401) return false
+  try {
+    const code = (JSON.parse(body) as { code?: unknown }).code
+    return code === 'DEVICE_SIGNED_OUT' || code === 'UNAUTHORIZED'
+  } catch {
+    return false
+  }
+}
+
+class SignedOutError extends Error {
+  constructor() {
+    super(SIGNED_OUT_MESSAGE)
+  }
 }
 
 export interface PocketClientOptions {
   baseUrl: string
-  sessionId: string
+  /** Token loaded from secure storage, or null before the first sign-in. */
+  token: string | null
+  device: DeviceInfo
+  /** Persists a new token, or removes it when called with null. */
+  saveToken: (token: string | null) => Promise<void>
+  /** Called after the token was dropped because the gateway rejected it. */
+  onSignedOut?: () => void
   fetch?: typeof fetch
 }
 
 export type PocketClient = ReturnType<typeof createPocketClient>
 
 /**
- * Talks to the same routes the web app's browser code uses, with the same
- * `pocket_session` cookie, so web and mobile share one backend, one DB and one
- * per-device Telegram session model.
+ * Talks straight to the pocket-api gateway with `Authorization: Bearer <device token>`.
+ * The token is issued by `POST /api/devices` on the first sign-in and maps to this phone's own
+ * Telegram session on the server. No server secret, Telegram session or API hash is in the app.
  */
 export function createPocketClient(options: PocketClientOptions) {
   const baseUrl = normalizeBaseUrl(options.baseUrl)
-  if (!isSessionId(options.sessionId)) throw new Error('The device session id is not valid.')
   const doFetch = options.fetch ?? fetch
-  const authHeaders: Record<string, string> = { cookie: `${SESSION_COOKIE}=${options.sessionId}` }
+  let token = options.token
+  let registering: Promise<string> | null = null
 
   function url(pathname: string): string {
     return `${baseUrl}${pathname}`
   }
 
+  function authHeaders(): Record<string, string> {
+    return token ? { authorization: `Bearer ${token}` } : {}
+  }
+
+  async function forgetToken(): Promise<void> {
+    token = null
+    await options.saveToken(null)
+  }
+
+  /** Drops the token when a response says the gateway rejected it. Returns true in that case. */
+  async function noteResponse(status: number, body: string): Promise<boolean> {
+    if (!token || !isSignedOutResponse(status, body)) return false
+    await forgetToken()
+    options.onSignedOut?.()
+    return true
+  }
+
+  /** Registers this device once (`POST /api/devices`) and keeps the token. */
+  async function ensureToken(): Promise<string> {
+    if (token) return token
+    registering ??= (async () => {
+      const response = await doFetch(url('/api/devices'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(options.device),
+        cache: 'no-store',
+      })
+      const data = JSON.parse(await response.text()) as { ok?: boolean; token?: unknown }
+      if (!data.ok || typeof data.token !== 'string') throw new Error(API_UNAVAILABLE)
+      await options.saveToken(data.token)
+      token = data.token
+      return data.token
+    })().finally(() => {
+      registering = null
+    })
+    return registering
+  }
+
   async function json<T>(pathname: string, init: RequestInit = {}): Promise<T> {
-    const headers = { ...authHeaders, ...(init.headers as Record<string, string> | undefined) }
+    const headers = { ...authHeaders(), ...(init.headers as Record<string, string> | undefined) }
     const response = await doFetch(url(pathname), { ...init, headers, cache: 'no-store' })
     const text = await response.text()
+    if (await noteResponse(response.status, text)) throw new SignedOutError()
     try {
       return JSON.parse(text) as T
     } catch {
@@ -86,10 +144,16 @@ export function createPocketClient(options: PocketClientOptions) {
     }
   }
 
+  const signedOutStatus: AuthStatus = { ok: true, ready: false, step: 'phone', hint: null, delivery: null, retry: false }
+
   async function authStatus(start = false): Promise<AuthStatus> {
+    // Before the first sign-in there is nothing to ask the server, like the web without a cookie.
+    if (!token && !start) return signedOutStatus
     try {
-      return normalizeAuth(await json<Partial<AuthStatus>>(start ? '/session?start=1' : '/session'))
-    } catch {
+      await ensureToken()
+      return normalizeAuth(await json<Partial<AuthStatus>>(start ? '/api/auth?start=1' : '/api/auth'))
+    } catch (error) {
+      if (error instanceof SignedOutError) return signedOutStatus
       // Cold starts look like outages; keep the sign-in screen polling like the web form does.
       return { ok: true, ready: false, step: 'starting', hint: null, delivery: null, retry: false, message: API_UNAVAILABLE }
     }
@@ -97,34 +161,47 @@ export function createPocketClient(options: PocketClientOptions) {
 
   async function submitAuth(body: { value?: string; firstName?: string; lastName?: string; reset?: boolean }): Promise<AuthStatus> {
     try {
+      await ensureToken()
       return normalizeAuth(
-        await json<Partial<AuthStatus>>('/session', {
+        await json<Partial<AuthStatus>>('/api/auth', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body),
         }),
       )
-    } catch {
+    } catch (error) {
+      if (error instanceof SignedOutError) return { ...signedOutStatus, ok: false, message: SIGNED_OUT_MESSAGE }
       return { ok: false, ready: false, step: 'offline', hint: null, delivery: null, retry: false, message: 'Could not reach the server. Try again.' }
     }
   }
 
+  /**
+   * Revokes this device's token and ends its Telegram session on the server
+   * (`DELETE /api/devices/current`). The local token is dropped even if the server is unreachable.
+   */
   async function logout(): Promise<boolean> {
+    if (!token) return true
     try {
-      const result = await json<{ ok?: boolean }>('/session', { method: 'DELETE' })
+      const result = await json<{ ok?: boolean }>('/api/devices/current', { method: 'DELETE' })
       return result.ok === true
-    } catch {
-      return false
+    } catch (error) {
+      return error instanceof SignedOutError
+    } finally {
+      if (token) await forgetToken()
     }
   }
 
   async function drive(): Promise<Result<DriveData>> {
+    if (!token) return { ok: false, message: 'Sign in with your Telegram account first.' }
     try {
-      const result = await json<{ ok?: boolean; account?: Account; files?: DriveFile[]; message?: string }>('/files')
-      if (!result.ok || !result.account || !Array.isArray(result.files)) {
-        return { ok: false, message: result.message ?? 'The drive could not be loaded.' }
+      const [me, list] = await Promise.all([
+        json<{ ok?: boolean; account?: Account; message?: string }>('/api/me'),
+        json<{ ok?: boolean; files?: DriveFile[]; message?: string }>('/api/files'),
+      ])
+      if (!me.ok || !me.account || !list.ok || !Array.isArray(list.files)) {
+        return { ok: false, message: me.message ?? list.message ?? 'The drive could not be loaded.' }
       }
-      return { ok: true, data: { account: result.account, files: result.files } }
+      return { ok: true, data: { account: me.account, files: list.files } }
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : API_UNAVAILABLE }
     }
@@ -132,39 +209,23 @@ export function createPocketClient(options: PocketClientOptions) {
 
   async function deleteFile(id: string): Promise<Result<null>> {
     try {
-      const result = await json<{ ok?: boolean; message?: string }>(`/files/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      const result = await json<{ ok?: boolean; message?: string }>(`/api/files/${encodeURIComponent(id)}`, { method: 'DELETE' })
       return result.ok ? { ok: true, data: null, message: 'Deleted.' } : { ok: false, message: result.message ?? 'The file was not deleted.' }
-    } catch {
-      return { ok: false, message: 'The file was not deleted.' }
+    } catch (error) {
+      return { ok: false, message: error instanceof SignedOutError ? error.message : 'The file was not deleted.' }
     }
   }
 
-  /** Short-lived signed ticket that lets the app send bytes straight to the gateway. */
-  async function uploadTarget(): Promise<UploadTarget | null> {
-    try {
-      const data = await json<{ ok?: boolean; uploadUrl?: string; ticket?: string }>('/files/upload')
-      if (!data.ok || !data.uploadUrl || !data.ticket) return null
-      const target = new URL(data.uploadUrl)
-      if (target.protocol !== 'https:' && target.protocol !== 'http:') return null
-      if (isLoopback(target.hostname) && !isLoopback(new URL(baseUrl).hostname)) return null
-      return { uploadUrl: data.uploadUrl, ticket: data.ticket }
-    } catch {
-      return null
-    }
-  }
-
-  /** Direct-to-gateway with a ticket, or the web's same-origin upload route as fallback. */
-  function uploadRequest(fileName: string, target: UploadTarget | null): { url: string; headers: Record<string, string> } {
-    const name = encodeURIComponent(fileName)
-    if (target) return { url: target.uploadUrl, headers: { 'x-file-name': name, 'x-upload-ticket': target.ticket } }
-    return { url: url('/files/upload'), headers: { ...authHeaders, 'x-file-name': name } }
+  /** Raw-bytes upload straight to the gateway (`POST /api/files`, 2 GB limit enforced there too). */
+  function uploadRequest(fileName: string): { url: string; headers: Record<string, string> } {
+    return { url: url('/api/files'), headers: { ...authHeaders(), 'x-file-name': encodeURIComponent(fileName) } }
   }
 
   function fileUrl(id: string, kind: 'download' | 'preview'): string {
-    return url(`/files/${encodeURIComponent(id)}/${kind}`)
+    return url(`/api/files/${encodeURIComponent(id)}/${kind}`)
   }
 
-  return { baseUrl, authHeaders, authStatus, submitAuth, logout, drive, deleteFile, uploadTarget, uploadRequest, fileUrl }
+  return { baseUrl, authHeaders, noteResponse, authStatus, submitAuth, logout, drive, deleteFile, uploadRequest, fileUrl }
 }
 
 function normalizeAuth(data: Partial<AuthStatus>): AuthStatus {

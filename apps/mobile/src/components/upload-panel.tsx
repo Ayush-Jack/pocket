@@ -2,7 +2,7 @@ import * as DocumentPicker from 'expo-document-picker'
 import { File } from 'expo-file-system'
 import { useState } from 'react'
 import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import type { PocketClient } from '../lib/api'
+import { SIGNED_OUT_MESSAGE, type PocketClient } from '../lib/api'
 import { fileExt, formatSize, splitBySize, type PickedFile } from '../lib/files'
 import { uploadPicked } from '../lib/transfer'
 import { clay, colors, fonts, text } from '../theme'
@@ -78,17 +78,16 @@ export function UploadPanel({ client, onSaved }: { client: PocketClient; onSaved
     setBusy(true)
     const setStatus = (key: string, status: QueuedStatus) =>
       setChosen((current) => current.map((item) => (item.key === key ? { ...item, status } : item)))
-    const target = await client.uploadTarget()
     let saved = 0
     const failed: string[] = []
     for (let index = 0; index < pending.length; index += 1) {
       const item = pending[index]
       setStatus(item.key, 'saving')
       setMessage(`Saving ${item.name} (${index + 1} of ${pending.length})…`)
-      let result = await uploadPicked(client, item, target)
-      if (!result.ok && result.message !== 'This file is larger than 2 GB.') {
+      let result = await uploadPicked(client, item)
+      if (!result.ok && result.message !== 'This file is larger than 2 GB.' && result.message !== SIGNED_OUT_MESSAGE) {
         await new Promise((resolve) => setTimeout(resolve, 900))
-        result = await uploadPicked(client, item, target)
+        result = await uploadPicked(client, item)
       }
       if (result.ok) {
         saved += 1
@@ -96,6 +95,8 @@ export function UploadPanel({ client, onSaved }: { client: PocketClient; onSaved
       } else {
         failed.push(item.name)
         setStatus(item.key, 'failed')
+        // The app returns to sign-in; the rest of the queue would fail the same way.
+        if (result.message === SIGNED_OUT_MESSAGE) break
       }
       if (index < pending.length - 1) await new Promise((resolve) => setTimeout(resolve, 350))
     }

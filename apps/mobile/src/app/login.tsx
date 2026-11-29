@@ -9,7 +9,7 @@ import { clay, colors, fonts, text } from '../theme'
 
 const initial: AuthStatus = { ok: true, ready: false, step: 'starting', hint: null, delivery: null, retry: false }
 
-/** Same Telegram sign-in steps as the web login form, against the same /session route. */
+/** Same Telegram sign-in steps as the web login form, against the gateway's /api/auth route. */
 export default function Login() {
   const { client, configError } = usePocket()
   const [status, setStatus] = useState<AuthStatus>(initial)

@@ -89,7 +89,7 @@ export default function Viewer() {
 }
 
 function Preview({ file, client }: { file: DriveFile; client: PocketClient }) {
-  const source = { uri: client.fileUrl(file.id, 'preview'), headers: client.authHeaders }
+  const source = { uri: client.fileUrl(file.id, 'preview'), headers: client.authHeaders() }
   if (file.mimeType.startsWith('image/')) {
     return <Image source={source} style={styles.preview} contentFit="contain" transition={150} accessibilityLabel={file.name} />
   }

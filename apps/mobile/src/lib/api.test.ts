@@ -1,15 +1,57 @@
 import { describe, expect, it, vi } from 'vitest'
-import { API_UNAVAILABLE, canResetStep, createPocketClient, normalizeBaseUrl, parseUploadResult, promptFor } from './api'
+import {
+  API_UNAVAILABLE,
+  SIGNED_OUT_MESSAGE,
+  canResetStep,
+  createPocketClient,
+  isSignedOutResponse,
+  normalizeBaseUrl,
+  parseUploadResult,
+  promptFor,
+} from './api'
 
-const SESSION = 'a'.repeat(32)
+const TOKEN = `pkt_${'a'.repeat(43)}`
+const NEW_TOKEN = `pkt_${'b'.repeat(43)}`
+const device = { name: 'Pixel 8', platform: 'android' as const }
 
-function fakeFetch(body: unknown, status = 200) {
-  return vi.fn(async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }))
+type Reply = { body: unknown; status?: number }
+
+/** Fake fetch that answers each call in order (the last reply repeats). */
+function fakeFetch(...replies: Reply[]) {
+  let index = 0
+  return vi.fn(async (_url: string, _init?: RequestInit) => {
+    const reply = replies[Math.min(index, replies.length - 1)]
+    index += 1
+    const body = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body)
+    return new Response(body, { status: reply.status ?? 200 })
+  })
 }
 
-function client(fetchImpl: ReturnType<typeof fakeFetch>, baseUrl = 'https://pocket.example.com/') {
-  return createPocketClient({ baseUrl, sessionId: SESSION, fetch: fetchImpl as unknown as typeof fetch })
+function ok(body: unknown): Reply {
+  return { body }
 }
+
+function setup(f: ReturnType<typeof fakeFetch>, token: string | null = TOKEN, baseUrl = 'https://api.pocket.example.com/') {
+  const saved: (string | null)[] = []
+  const onSignedOut = vi.fn()
+  const c = createPocketClient({
+    baseUrl,
+    token,
+    device,
+    saveToken: async (value) => {
+      saved.push(value)
+    },
+    onSignedOut,
+    fetch: f as unknown as typeof fetch,
+  })
+  return { c, saved, onSignedOut }
+}
+
+function call(f: ReturnType<typeof fakeFetch>, n: number): [string, RequestInit] {
+  return f.mock.calls[n] as unknown as [string, RequestInit]
+}
+
+const signedOut401: Reply = { status: 401, body: { ok: false, code: 'DEVICE_SIGNED_OUT', message: 'This device was signed out. Sign in again.' } }
 
 describe('normalizeBaseUrl', () => {
   it('trims trailing slashes and keeps sub-paths', () => {
@@ -24,79 +66,177 @@ describe('normalizeBaseUrl', () => {
   })
 })
 
-describe('createPocketClient', () => {
-  it('refuses a bad session id', () => {
-    expect(() => createPocketClient({ baseUrl: 'https://x.dev', sessionId: 'nope' })).toThrow()
+describe('device token sign-in', () => {
+  it('asks nothing of the server before the first sign-in', async () => {
+    const f = fakeFetch(ok({}))
+    const { c } = setup(f, null)
+    expect(await c.authStatus()).toMatchObject({ ready: false, step: 'phone' })
+    expect(f).not.toHaveBeenCalled()
+    expect(c.authHeaders()).toEqual({})
   })
 
-  it('sends the pocket_session cookie and no server secret', async () => {
-    const f = fakeFetch({ ok: true, ready: true, step: 'ready' })
-    const status = await client(f).authStatus(true)
-    expect(status.ready).toBe(true)
-    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe('https://pocket.example.com/session?start=1')
-    const headers = init.headers as Record<string, string>
-    expect(headers.cookie).toBe(`pocket_session=${SESSION}`)
-    expect(Object.keys(headers).map((k) => k.toLowerCase())).not.toContain('authorization')
+  it('registers the device on first sign-in, stores the token, then calls /api/auth with it', async () => {
+    const f = fakeFetch(ok({ ok: true, token: NEW_TOKEN, device: {} }), ok({ ok: true, ready: false, step: 'phone' }))
+    const { c, saved } = setup(f, null)
+    const status = await c.authStatus(true)
+    expect(status.step).toBe('phone')
+    const [registerUrl, registerInit] = call(f, 0)
+    expect(registerUrl).toBe('https://api.pocket.example.com/api/devices')
+    expect(registerInit.method).toBe('POST')
+    expect(registerInit.body).toBe(JSON.stringify(device))
+    expect(saved).toEqual([NEW_TOKEN])
+    const [authUrl, authInit] = call(f, 1)
+    expect(authUrl).toBe('https://api.pocket.example.com/api/auth?start=1')
+    expect((authInit.headers as Record<string, string>).authorization).toBe(`Bearer ${NEW_TOKEN}`)
+    expect(c.authHeaders()).toEqual({ authorization: `Bearer ${NEW_TOKEN}` })
+  })
+
+  it('registers only once when sign-in calls overlap', async () => {
+    const f = fakeFetch(ok({ ok: true, token: NEW_TOKEN }), ok({ ok: true, ready: false, step: 'phone' }))
+    const { c, saved } = setup(f, null)
+    await Promise.all([c.authStatus(true), c.submitAuth({ value: '+91' })])
+    expect(f.mock.calls.filter(([url]) => String(url).endsWith('/api/devices'))).toHaveLength(1)
+    expect(saved).toEqual([NEW_TOKEN])
+  })
+
+  it('keeps polling (cold start) when registration fails', async () => {
+    const { c, saved } = setup(fakeFetch({ status: 502, body: '<html>502</html>' }), null)
+    expect(await c.authStatus(true)).toMatchObject({ ok: true, step: 'starting', message: API_UNAVAILABLE })
+    expect(saved).toEqual([])
+  })
+
+  it('sends only the device token, never a cookie or server secret', async () => {
+    const f = fakeFetch(ok({ ok: true, ready: true, step: 'ready' }))
+    const { c } = setup(f)
+    expect((await c.authStatus()).ready).toBe(true)
+    const [url, init] = call(f, 0)
+    expect(url).toBe('https://api.pocket.example.com/api/auth')
+    expect(init.headers).toEqual({ authorization: `Bearer ${TOKEN}` })
   })
 
   it('treats an unreachable or HTML response as a cold start', async () => {
-    const status = await client(fakeFetch('<html>502</html>', 502)).authStatus()
-    expect(status).toMatchObject({ ok: true, ready: false, step: 'starting', message: API_UNAVAILABLE })
+    const { c } = setup(fakeFetch({ status: 502, body: '<html>502</html>' }))
+    expect(await c.authStatus()).toMatchObject({ ok: true, ready: false, step: 'starting', message: API_UNAVAILABLE })
   })
 
-  it('posts sign-in values as JSON', async () => {
-    const f = fakeFetch({ ok: true, ready: false, step: 'code', delivery: 'Telegram' })
-    const status = await client(f).submitAuth({ value: '+911234567890' })
-    expect(status.step).toBe('code')
-    const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1]
+  it('posts sign-in values as JSON to /api/auth', async () => {
+    const f = fakeFetch(ok({ ok: true, ready: false, step: 'code', delivery: 'Telegram' }))
+    const { c } = setup(f)
+    expect((await c.submitAuth({ value: '+911234567890' })).step).toBe('code')
+    const [url, init] = call(f, 0)
+    expect(url).toBe('https://api.pocket.example.com/api/auth')
     expect(init.method).toBe('POST')
     expect(init.body).toBe(JSON.stringify({ value: '+911234567890' }))
   })
+})
 
-  it('loads account and files together', async () => {
-    const account = { userId: 'u', telegramUserId: '42', folderId: 'f', folderName: 'Pocket' }
-    const result = await client(fakeFetch({ ok: true, account, files: [] })).drive()
-    expect(result).toEqual({ ok: true, data: { account, files: [] } })
+describe('signed-out handling', () => {
+  it('recognizes only token rejections, not "Telegram not signed in yet"', () => {
+    expect(isSignedOutResponse(401, JSON.stringify({ code: 'DEVICE_SIGNED_OUT' }))).toBe(true)
+    expect(isSignedOutResponse(401, JSON.stringify({ code: 'UNAUTHORIZED' }))).toBe(true)
+    expect(isSignedOutResponse(401, JSON.stringify({ code: 'NOT_AUTHORIZED' }))).toBe(false)
+    expect(isSignedOutResponse(401, '<html>')).toBe(false)
+    expect(isSignedOutResponse(200, JSON.stringify({ code: 'DEVICE_SIGNED_OUT' }))).toBe(false)
   })
 
-  it('passes server messages through when the drive fails', async () => {
-    const result = await client(fakeFetch({ ok: false, message: 'Sign in with your Telegram account first.' })).drive()
-    expect(result).toEqual({ ok: false, message: 'Sign in with your Telegram account first.' })
+  it('clears the token and reports sign-out when the drive gets DEVICE_SIGNED_OUT', async () => {
+    const { c, saved, onSignedOut } = setup(fakeFetch(signedOut401))
+    expect(await c.drive()).toEqual({ ok: false, message: SIGNED_OUT_MESSAGE })
+    expect(saved).toEqual([null])
+    expect(onSignedOut).toHaveBeenCalled()
+    expect(c.authHeaders()).toEqual({})
+    expect(await c.authStatus()).toMatchObject({ ready: false, step: 'phone' })
+  })
+
+  it('returns to the phone step when /api/auth rejects the token', async () => {
+    const { c, saved } = setup(fakeFetch(signedOut401))
+    expect(await c.authStatus()).toMatchObject({ ok: true, ready: false, step: 'phone' })
+    expect(saved).toEqual([null])
+  })
+
+  it('keeps the token when Telegram is simply not signed in yet', async () => {
+    const { c, saved, onSignedOut } = setup(
+      fakeFetch({ status: 401, body: { ok: false, code: 'NOT_AUTHORIZED', message: 'Sign in with your Telegram account first.' } }),
+    )
+    expect(await c.drive()).toEqual({ ok: false, message: 'Sign in with your Telegram account first.' })
+    expect(saved).toEqual([])
+    expect(onSignedOut).not.toHaveBeenCalled()
+  })
+
+  it('noteResponse handles a rejected upload the same way', async () => {
+    const { c, saved, onSignedOut } = setup(fakeFetch(ok({})))
+    expect(await c.noteResponse(413, JSON.stringify({ code: 'FILE_TOO_LARGE' }))).toBe(false)
+    expect(await c.noteResponse(401, JSON.stringify(signedOut401.body))).toBe(true)
+    expect(saved).toEqual([null])
+    expect(onSignedOut).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('sign-out', () => {
+  it('revokes this device on the server and forgets the token', async () => {
+    const f = fakeFetch(ok({ ok: true, ready: false, step: 'phone' }))
+    const { c, saved } = setup(f)
+    expect(await c.logout()).toBe(true)
+    const [url, init] = call(f, 0)
+    expect(url).toBe('https://api.pocket.example.com/api/devices/current')
+    expect(init.method).toBe('DELETE')
+    expect(init.headers).toEqual({ authorization: `Bearer ${TOKEN}` })
+    expect(saved).toEqual([null])
+    expect(c.authHeaders()).toEqual({})
+  })
+
+  it('forgets the token even when the server is unreachable', async () => {
+    const { c, saved } = setup(fakeFetch({ status: 502, body: 'down' }))
+    expect(await c.logout()).toBe(false)
+    expect(saved).toEqual([null])
+  })
+
+  it('does nothing when there is no token', async () => {
+    const f = fakeFetch(ok({}))
+    expect(await setup(f, null).c.logout()).toBe(true)
+    expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('gateway file routes', () => {
+  it('loads account and files from /api/me and /api/files', async () => {
+    const account = { userId: 'u', telegramUserId: '42', folderId: 'f', folderName: 'Pocket' }
+    const f = vi.fn(async (url: string) =>
+      new Response(JSON.stringify(url.endsWith('/api/me') ? { ok: true, account } : { ok: true, files: [] })),
+    )
+    const { c } = setup(f as unknown as ReturnType<typeof fakeFetch>)
+    expect(await c.drive()).toEqual({ ok: true, data: { account, files: [] } })
+    expect(f.mock.calls.map(([url]) => url).sort()).toEqual([
+      'https://api.pocket.example.com/api/files',
+      'https://api.pocket.example.com/api/me',
+    ])
+  })
+
+  it('does not load the drive without a token', async () => {
+    const f = fakeFetch(ok({}))
+    expect((await setup(f, null).c.drive()).ok).toBe(false)
+    expect(f).not.toHaveBeenCalled()
   })
 
   it('deletes by encoded id', async () => {
-    const f = fakeFetch({ ok: true })
-    expect((await client(f).deleteFile('a/b')).ok).toBe(true)
-    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe('https://pocket.example.com/files/a%2Fb')
+    const f = fakeFetch(ok({ ok: true }))
+    expect((await setup(f).c.deleteFile('a/b')).ok).toBe(true)
+    const [url, init] = call(f, 0)
+    expect(url).toBe('https://api.pocket.example.com/api/files/a%2Fb')
     expect(init.method).toBe('DELETE')
   })
 
-  it('accepts a direct gateway upload ticket and builds ticket headers', async () => {
-    const c = client(fakeFetch({ ok: true, uploadUrl: 'https://gateway.example.com/api/files', ticket: 't.1.sig' }))
-    const target = await c.uploadTarget()
-    expect(target).toEqual({ uploadUrl: 'https://gateway.example.com/api/files', ticket: 't.1.sig' })
-    expect(c.uploadRequest('my file.pdf', target)).toEqual({
-      url: 'https://gateway.example.com/api/files',
-      headers: { 'x-file-name': 'my%20file.pdf', 'x-upload-ticket': 't.1.sig' },
-    })
-  })
-
-  it('ignores a loopback ticket URL when the app points at a real host', async () => {
-    const c = client(fakeFetch({ ok: true, uploadUrl: 'http://127.0.0.1:4000/api/files', ticket: 't' }))
-    const target = await c.uploadTarget()
-    expect(target).toBeNull()
-    expect(c.uploadRequest('a.txt', target)).toEqual({
-      url: 'https://pocket.example.com/files/upload',
-      headers: { cookie: `pocket_session=${SESSION}`, 'x-file-name': 'a.txt' },
+  it('uploads straight to /api/files with the device token', () => {
+    expect(setup(fakeFetch(ok({}))).c.uploadRequest('my file.pdf')).toEqual({
+      url: 'https://api.pocket.example.com/api/files',
+      headers: { authorization: `Bearer ${TOKEN}`, 'x-file-name': 'my%20file.pdf' },
     })
   })
 
   it('builds download and preview URLs', () => {
-    const c = client(fakeFetch({}))
-    expect(c.fileUrl('id 1', 'download')).toBe('https://pocket.example.com/files/id%201/download')
-    expect(c.fileUrl('x', 'preview')).toBe('https://pocket.example.com/files/x/preview')
+    const { c } = setup(fakeFetch(ok({})))
+    expect(c.fileUrl('id 1', 'download')).toBe('https://api.pocket.example.com/api/files/id%201/download')
+    expect(c.fileUrl('x', 'preview')).toBe('https://api.pocket.example.com/api/files/x/preview')
   })
 })
 
