@@ -376,3 +376,45 @@ function toPublicFile(file: {
     folderId: file.folderId,
   }
 }
+
+export interface StoredDevice {
+  id: string
+  sessionId: string
+  name: string
+  platform: string
+  createdAt: Date
+  lastSeenAt: Date | null
+  revokedAt: Date | null
+}
+
+export async function createDevice(
+  prisma: PrismaClient,
+  input: { tokenHash: string; sessionId: string; name: string; platform: string },
+): Promise<StoredDevice> {
+  return toStoredDevice(await prisma.device.create({ data: input }))
+}
+
+export async function findDeviceByTokenHash(prisma: PrismaClient, tokenHash: string): Promise<StoredDevice | null> {
+  const device = await prisma.device.findUnique({ where: { tokenHash } })
+  return device ? toStoredDevice(device) : null
+}
+
+export async function touchDevice(prisma: PrismaClient, id: string, seenAt: Date): Promise<void> {
+  await prisma.device.update({ where: { id }, data: { lastSeenAt: seenAt } })
+}
+
+export async function revokeDevice(prisma: PrismaClient, id: string, revokedAt: Date): Promise<void> {
+  await prisma.device.updateMany({ where: { id, revokedAt: null }, data: { revokedAt } })
+}
+
+function toStoredDevice(device: StoredDevice & { tokenHash: string }): StoredDevice {
+  return {
+    id: device.id,
+    sessionId: device.sessionId,
+    name: device.name,
+    platform: device.platform,
+    createdAt: device.createdAt,
+    lastSeenAt: device.lastSeenAt,
+    revokedAt: device.revokedAt,
+  }
+}
