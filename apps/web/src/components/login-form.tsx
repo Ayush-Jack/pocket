@@ -29,7 +29,10 @@ export function LoginForm({ initial }: { initial: AuthStatus }) {
           window.location.assign('/drive')
           return
         }
-        setStatus((current) => (current.step === 'starting' ? next : current))
+        // Allow recovery from SSR "offline"/cold-start blips, not only "starting".
+        setStatus((current) =>
+          current.step === 'starting' || current.step === 'offline' ? next : current,
+        )
       })
       .catch(() => {
         // Ignore aborts on quick navigation.
@@ -37,7 +40,7 @@ export function LoginForm({ initial }: { initial: AuthStatus }) {
     return () => controller.abort()
   }, [status.ready])
 
-  // Only poll while TDLib is still initializing ('starting'), never in an overlapping loop.
+  // Poll while connecting (cold-start / TDLib init map to step "starting").
   useEffect(() => {
     if (status.ready || status.step !== 'starting') return
     let cancelled = false
@@ -64,7 +67,12 @@ export function LoginForm({ initial }: { initial: AuthStatus }) {
           }, 1200)
         }
       } catch {
-        // Ignore aborted or transient poll errors.
+        // Keep trying briefly while the gateway/worker wakes from a free-plan sleep.
+        if (!cancelled) {
+          timer = window.setTimeout(() => {
+            void poll()
+          }, 1600)
+        }
       }
     }
 
@@ -218,7 +226,12 @@ export function LoginForm({ initial }: { initial: AuthStatus }) {
           </>
         )}
         {status.retry ? <p className="text-sm" role="alert">That was not accepted. Try again.</p> : null}
-        {status.message ? <p className="text-sm text-[var(--muted)]" role="alert">{status.message}</p> : null}
+        {/* Offline/starting already surface status.message via promptFor — don't duplicate it. */}
+        {status.message && status.step !== 'offline' && status.step !== 'starting' ? (
+          <p className="text-sm text-[var(--muted)]" role="alert">
+            {status.message}
+          </p>
+        ) : null}
       </form>
     </section>
   )
@@ -231,6 +244,11 @@ function promptFor(status: AuthStatus): { label: string; field: string } {
   if (status.step === 'email') return { label: 'Enter the email Telegram asked for.', field: 'Email' }
   if (status.step === 'emailCode') return { label: 'Enter the code sent to your email.', field: 'Email code' }
   if (status.step === 'name') return { label: 'This number is new to Telegram. Add your name.', field: 'First name' }
-  if (status.step === 'offline') return { label: status.message ?? 'The drive API is not running.', field: '' }
+  if (status.step === 'offline') {
+    return { label: status.message ?? 'The drive API is temporarily unavailable.', field: '' }
+  }
+  if (status.step === 'starting' && status.message) {
+    return { label: status.message, field: '' }
+  }
   return { label: 'Connecting to Telegram…', field: '' }
 }
