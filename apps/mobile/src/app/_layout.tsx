@@ -1,0 +1,46 @@
+import { Fraunces_500Medium } from '@expo-google-fonts/fraunces/500Medium'
+import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces/600SemiBold'
+import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono/400Regular'
+import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono/500Medium'
+import { PlusJakartaSans_400Regular } from '@expo-google-fonts/plus-jakarta-sans/400Regular'
+import { PlusJakartaSans_500Medium } from '@expo-google-fonts/plus-jakarta-sans/500Medium'
+import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-sans/600SemiBold'
+import { useFonts } from 'expo-font'
+import { Stack } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
+import { StatusBar } from 'expo-status-bar'
+import { useEffect } from 'react'
+import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { PocketProvider } from '../state/pocket'
+import { colors } from '../theme'
+
+void SplashScreen.preventAutoHideAsync()
+
+export default function RootLayout() {
+  const [loaded, error] = useFonts({
+    Fraunces_500Medium,
+    Fraunces_600SemiBold,
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    JetBrainsMono_400Regular,
+    JetBrainsMono_500Medium,
+  })
+
+  useEffect(() => {
+    if (loaded || error) void SplashScreen.hideAsync()
+  }, [loaded, error])
+
+  if (!loaded && !error) return null
+
+  return (
+    <SafeAreaProvider>
+      <PocketProvider>
+        <StatusBar style="dark" />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.field } }}>
+          <Stack.Screen name="file/[id]" options={{ presentation: 'modal' }} />
+        </Stack>
+      </PocketProvider>
+    </SafeAreaProvider>
+  )
+}
