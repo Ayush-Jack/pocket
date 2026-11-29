@@ -39,6 +39,12 @@
     ],
     "experiments": {
       "typedRoutes": false
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3942bc0f-f661-4209-8a13-eff4fc7b6099"
+      }
+    },
+    "owner": "ayush-jack"
   }
 }
