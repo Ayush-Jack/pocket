@@ -126,3 +126,16 @@ model SyncState {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
+
+/// One signed-in app install. The gateway maps its token to a worker session id.
+/// Only the SHA-256 hash of the token is stored.
+model Device {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  sessionId  String    @unique
+  name       String
+  platform   String
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime?
+  revokedAt  DateTime?
+}

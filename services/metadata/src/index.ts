@@ -1,17 +1,22 @@
 export { buildFileReference, type FileReferenceInput } from './file-reference'
 export {
+  createDevice,
   createMetadataClient,
   createUploadedFile,
+  findDeviceByTokenHash,
   getAccount,
   getFileForUser,
   listFiles,
   markFileDeleted,
+  revokeDevice,
   saveSignedInAccount,
   syncSavedMessagesFiles,
+  touchDevice,
   updateFileThumbnail,
   type PublicFile,
   type RemoteSavedFile,
   type SignedInAccount,
   type StoredAccount,
+  type StoredDevice,
   type StoredFile,
 } from './repository'
