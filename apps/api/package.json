@@ -12,7 +12,7 @@
     "metadata": "tsx src/metadata-cli.ts",
     "dev": "tsx src/server.ts",
     "tdlib:check": "tsx src/check-tdlib.ts",
-    "test": "tsx --test src/runtime-config.test.ts src/http-guards.test.ts src/thumbnail-cache.test.ts",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -25,6 +25,7 @@
     "@types/node": "^22.15.0",
     "@types/pg": "^8.23.1",
     "tsx": "^4.20.0",
-    "typescript": "^5.8.0"
+    "typescript": "^5.8.0",
+    "vitest": "^5.1.2"
   }
 }
