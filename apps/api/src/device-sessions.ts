@@ -85,6 +85,20 @@ export class DeviceSessions {
     await Promise.all(all.map((live) => live.service.close().catch(() => undefined)))
   }
 
+  /**
+   * Keep ready TDLib clients marked active without opening sessions or logging anyone out.
+   * Used by public keep-alive pings so Render free spin-down does not wipe in-memory clients.
+   */
+  heartbeat(): { live: number; ready: number } {
+    const now = Date.now()
+    let ready = 0
+    for (const live of this.sessions.values()) {
+      live.lastUsed = now
+      if (live.service.getAuthorizationState() === 'authorizationStateReady') ready += 1
+    }
+    return { live: this.sessions.size, ready }
+  }
+
   private async start(sessionId: string): Promise<StorageService> {
     const config = sessionRuntimeConfig(sessionId)
     const service = createTelegramStorageService(config)

@@ -97,6 +97,22 @@ To avoid Telegram sign-outs on normal pushes, run two Render services from the s
 Both services must share the same `SESSION_SECRET`.  
 Set `SESSION_SECRET` and auth env vars in one Render environment group and attach it to both services.
 
+### Free-plan keep-awake (UptimeRobot)
+
+Render free workers sleep after ~15 minutes idle. Ping the **auth worker** so the process (and in-memory TDLib clients) stay warm:
+
+1. Create a monitor at [UptimeRobot](https://uptimerobot.com/)
+2. **Monitor type:** HTTP(S)
+3. **URL:** `https://pocket-auth-worker.onrender.com/keepalive`  
+   (or `/health` — both work)
+4. **Method:** GET
+5. **Interval:** every 5 minutes
+6. **Expected:** HTTP `200` and body containing `"ok":true`
+
+Do **not** set auto-deploy on the auth worker. Normal `pocket-api` / web pushes must not restart it.
+
+**Limit (free disk):** a real Render restart/redeploy still wipes ephemeral TDLib files. Keep-alive prevents idle spin-down; it does not survive a full instance recreate without a paid disk.
+
 ## Use the app
 
 1. Open Pocket in the browser.
