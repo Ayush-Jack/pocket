@@ -6,17 +6,29 @@ import path from 'node:path'
 import { MAX_UPLOAD_BYTES, UPLOAD_DEADLINE_MS } from '@telegram-drive/types'
 import { AppError, createTelegramStorageService } from '@telegram-drive/telegram'
 import {
+  createDevice,
   createMetadataClient,
   createUploadedFile,
+  findDeviceByTokenHash,
   getAccount,
   getFileForUser,
   listFiles,
   markFileDeleted,
+  revokeDevice,
   saveSignedInAccount,
   syncSavedMessagesFiles,
+  touchDevice,
   updateFileThumbnail,
 } from '@telegram-drive/metadata'
 import { DeviceSessions } from './device-sessions'
+import {
+  applyDeviceAuth,
+  issueDeviceToken,
+  publicDevice,
+  readDeviceInput,
+  revokeDeviceToken,
+  type DeviceStore,
+} from './device-tokens'
 import { mimeTypeFor, sanitizeFileName } from './file-name'
 import { isDeviceSessionId, loadEnvFile, readThumbnailRuntimeConfig, repoRoot, sessionRuntimeConfig } from './runtime-config'
 import { ThumbnailCache } from './thumbnail-cache'
@@ -45,9 +57,15 @@ async function main(): Promise<void> {
   const thumbnailCache = new ThumbnailCache(thumbnailConfig)
   const mode = readServiceMode()
   const authWorkerUrl = process.env.AUTH_WORKER_URL?.trim() ?? ''
+  const devices: DeviceStore = {
+    create: (input) => createDevice(prisma, input),
+    findByTokenHash: (tokenHash) => findDeviceByTokenHash(prisma, tokenHash),
+    touch: (id, seenAt) => touchDevice(prisma, id, seenAt),
+    revoke: (id, revokedAt) => revokeDevice(prisma, id, revokedAt),
+  }
 
   const server = createServer((request, response) => {
-    void handleRequest(request, response, { secret, sessions, prisma, thumbnailCache, mode, authWorkerUrl })
+    void handleRequest(request, response, { secret, sessions, prisma, thumbnailCache, mode, authWorkerUrl, devices })
   })
 
   const shutdown = async () => {
@@ -77,11 +95,12 @@ interface AppContext {
   thumbnailCache: ThumbnailCache
   mode: ServiceMode
   authWorkerUrl: string
+  devices: DeviceStore
 }
 
 async function handleRequest(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost')
-  const pathName = url.pathname
+  let pathName = url.pathname
   setCorsHeaders(request, response)
   if (request.method === 'OPTIONS') {
     response.writeHead(204)
@@ -92,6 +111,12 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
     if (request.method === 'GET' && (pathName === '/health' || pathName === '/keepalive')) {
       handleKeepAlive(response, app)
       return
+    }
+    if (app.mode !== 'worker' && pathName.startsWith('/api/')) {
+      // Device tokens are handled only where the public traffic lands. The worker still accepts SESSION_SECRET only.
+      const next = await handleDeviceAuth(request, response, app, pathName)
+      if (next === null) return
+      pathName = next
     }
     if (app.mode === 'gateway' && pathName.startsWith('/api/')) {
       await proxyToAuthWorker(request, response, app)
@@ -189,6 +214,51 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
     const status = safe.code === 'FILE_TOO_LARGE' ? 413 : safe.code === 'INVALID_FILE_NAME' || safe.code === 'AUTH_NOT_WAITING' ? 400 : safe.code === 'UNAUTHORIZED' ? 401 : 500
     sendJson(response, status, { ok: false, code: safe.code, message: safe.message })
   }
+}
+
+/**
+ * Mobile device routes plus the device-token swap. Returns the path to keep routing,
+ * or null when a response was already sent.
+ */
+async function handleDeviceAuth(
+  request: IncomingMessage,
+  response: ServerResponse,
+  app: AppContext,
+  pathName: string,
+): Promise<string | null> {
+  if (request.method === 'POST' && pathName === '/api/devices') {
+    const input = readDeviceInput(await readSmallJson(request))
+    if (!input) {
+      sendJson(response, 400, { ok: false, code: 'INVALID_DEVICE', message: 'Send a device name and platform (ios or android).' })
+      return null
+    }
+    const { token, device } = await issueDeviceToken(app.devices, input)
+    sendJson(response, 201, { ok: true, token, device: publicDevice(device) })
+    return null
+  }
+  const auth = await applyDeviceAuth(request.headers, app.devices, app.secret)
+  if (auth.kind === 'rejected') {
+    sendJson(response, 401, { ok: false, code: 'DEVICE_SIGNED_OUT', message: 'This device was signed out. Sign in again.' })
+    return null
+  }
+  if (pathName !== '/api/devices/current') return pathName
+  if (auth.kind !== 'device') {
+    sendJson(response, 401, { ok: false, code: 'UNAUTHORIZED', message: 'Authorization is required.' })
+    return null
+  }
+  if (request.method === 'GET') {
+    sendJson(response, 200, { ok: true, device: publicDevice(auth.device) })
+    return null
+  }
+  if (request.method === 'DELETE') {
+    // Revoke first so the token is dead even if the worker is asleep, then end the Telegram login
+    // through the normal sign-out route.
+    await revokeDeviceToken(app.devices, auth.device)
+    request.url = '/api/auth'
+    return '/api/auth'
+  }
+  sendJson(response, 404, { ok: false, code: 'NOT_FOUND', message: 'Not found.' })
+  return null
 }
 
 async function proxyToAuthWorker(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {
