@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, it } from 'vitest'
 import { buildFileReference } from '@telegram-drive/metadata'
 import { sanitizeFileName } from './file-name'
 
