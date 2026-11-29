@@ -81,6 +81,22 @@ npm run auth
 
 The prompt asks for the phone number, the code Telegram sends, and the 2FA password if the account has one. When it reaches `authorizationStateReady`, the account is signed in. The session stays in `.tdlib-data/` on this computer. Do not commit that folder, `.env`, or the encryption key.
 
+## Zero-logout deployment split (recommended)
+
+To avoid Telegram sign-outs on normal pushes, run two Render services from the same repo:
+
+1. **Auth worker (stateful)**  
+   - `SERVICE_MODE=worker`
+   - attach persistent disk for `TDLIB_DATA_DIR`
+   - keep `autoDeploy` off or manual
+2. **API gateway (stateless)**  
+   - `SERVICE_MODE=gateway`
+   - set `AUTH_WORKER_URL=https://<your-auth-worker-domain>`
+   - can auto-deploy on each push
+
+Both services must share the same `SESSION_SECRET`.  
+Set `SESSION_SECRET` and auth env vars in one Render environment group and attach it to both services.
+
 ## Use the app
 
 1. Open Pocket in the browser.

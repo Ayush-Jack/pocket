@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createReadStream, createWriteStream, mkdirSync, rmSync } from 'node:fs'
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import path from 'node:path'
 import { MAX_UPLOAD_BYTES, UPLOAD_DEADLINE_MS } from '@telegram-drive/types'
 import { AppError, createTelegramStorageService } from '@telegram-drive/telegram'
@@ -24,6 +25,7 @@ import { drainThumbnailQueue } from './thumbnail-jobs'
 type StorageService = ReturnType<typeof createTelegramStorageService>
 
 type MetadataClient = ReturnType<typeof createMetadataClient>
+type ServiceMode = 'all' | 'worker' | 'gateway'
 
 async function main(): Promise<void> {
   loadEnvFile()
@@ -41,9 +43,11 @@ async function main(): Promise<void> {
   const prisma = createMetadataClient()
   const thumbnailConfig = readThumbnailRuntimeConfig()
   const thumbnailCache = new ThumbnailCache(thumbnailConfig)
+  const mode = readServiceMode()
+  const authWorkerUrl = process.env.AUTH_WORKER_URL?.trim() ?? ''
 
   const server = createServer((request, response) => {
-    void handleRequest(request, response, { secret, sessions, prisma, thumbnailCache })
+    void handleRequest(request, response, { secret, sessions, prisma, thumbnailCache, mode, authWorkerUrl })
   })
 
   const shutdown = async () => {
@@ -71,6 +75,8 @@ interface AppContext {
   sessions: DeviceSessions
   prisma: MetadataClient
   thumbnailCache: ThumbnailCache
+  mode: ServiceMode
+  authWorkerUrl: string
 }
 
 async function handleRequest(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {
@@ -85,6 +91,14 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
   try {
     if (request.method === 'GET' && pathName === '/health') {
       sendJson(response, 200, { ok: true })
+      return
+    }
+    if (app.mode === 'gateway' && pathName.startsWith('/api/')) {
+      await proxyToAuthWorker(request, response, app)
+      return
+    }
+    if (app.mode === 'worker' && !pathName.startsWith('/api/')) {
+      sendJson(response, 404, { ok: false, code: 'NOT_FOUND', message: 'Not found.' })
       return
     }
     const ticketSession = verifyUploadTicket(request.headers['x-upload-ticket']?.toString(), app.secret)
@@ -175,6 +189,59 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
     const status = safe.code === 'FILE_TOO_LARGE' ? 413 : safe.code === 'INVALID_FILE_NAME' || safe.code === 'AUTH_NOT_WAITING' ? 400 : safe.code === 'UNAUTHORIZED' ? 401 : 500
     sendJson(response, status, { ok: false, code: safe.code, message: safe.message })
   }
+}
+
+async function proxyToAuthWorker(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {
+  if (!app.authWorkerUrl) {
+    sendJson(response, 500, {
+      ok: false,
+      code: 'CONFIG_MISSING',
+      message: 'Set AUTH_WORKER_URL for gateway mode.',
+    })
+    return
+  }
+  const incoming = new URL(request.url ?? '/', 'http://localhost')
+  const target = new URL(incoming.pathname + incoming.search, app.authWorkerUrl)
+  const secure = target.protocol === 'https:'
+  const headers: OutgoingHttpHeaders = { ...request.headers }
+  delete headers.host
+
+  await new Promise<void>((resolve) => {
+    const proxy = (secure ? httpsRequest : httpRequest)(
+      {
+        protocol: target.protocol,
+        hostname: target.hostname,
+        ...(target.port ? { port: Number(target.port) } : {}),
+        path: `${target.pathname}${target.search}`,
+        method: request.method,
+        headers,
+      },
+      (upstream) => {
+        response.writeHead(upstream.statusCode ?? 502, upstream.headers)
+        upstream.pipe(response)
+        upstream.on('end', () => resolve())
+      },
+    )
+
+    proxy.on('error', () => {
+      if (!response.headersSent) {
+        sendJson(response, 502, {
+          ok: false,
+          code: 'UPSTREAM_FAILED',
+          message: 'Auth worker is unavailable.',
+        })
+      } else {
+        response.end()
+      }
+      resolve()
+    })
+
+    if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') {
+      proxy.end()
+    } else {
+      request.pipe(proxy)
+    }
+  })
 }
 
 function serviceReady(service: StorageService): boolean {
@@ -596,6 +663,12 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   const payload = JSON.stringify(body)
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
   response.end(payload)
+}
+
+function readServiceMode(): ServiceMode {
+  const raw = process.env.SERVICE_MODE?.trim().toLowerCase()
+  if (raw === 'worker' || raw === 'gateway' || raw === 'all') return raw
+  return 'all'
 }
 
 main().catch((error: unknown) => {
