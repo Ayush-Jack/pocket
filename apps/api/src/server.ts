@@ -13,10 +13,13 @@ import {
   markFileDeleted,
   saveSignedInAccount,
   syncSavedMessagesFiles,
+  updateFileThumbnail,
 } from '@telegram-drive/metadata'
 import { DeviceSessions } from './device-sessions'
 import { mimeTypeFor, sanitizeFileName } from './file-name'
-import { isDeviceSessionId, loadEnvFile, repoRoot, sessionRuntimeConfig } from './runtime-config'
+import { isDeviceSessionId, loadEnvFile, readThumbnailRuntimeConfig, repoRoot, sessionRuntimeConfig } from './runtime-config'
+import { ThumbnailCache } from './thumbnail-cache'
+import { drainThumbnailQueue } from './thumbnail-jobs'
 
 type StorageService = ReturnType<typeof createTelegramStorageService>
 
@@ -36,9 +39,11 @@ async function main(): Promise<void> {
   const port = Number(process.env.PORT) || Number(apiUrl.port) || 4000
   const sessions = new DeviceSessions()
   const prisma = createMetadataClient()
+  const thumbnailConfig = readThumbnailRuntimeConfig()
+  const thumbnailCache = new ThumbnailCache(thumbnailConfig)
 
   const server = createServer((request, response) => {
-    void handleRequest(request, response, { secret, sessions, prisma })
+    void handleRequest(request, response, { secret, sessions, prisma, thumbnailCache })
   })
 
   const shutdown = async () => {
@@ -65,6 +70,7 @@ interface AppContext {
   secret: string
   sessions: DeviceSessions
   prisma: MetadataClient
+  thumbnailCache: ThumbnailCache
 }
 
 async function handleRequest(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {
@@ -148,6 +154,11 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
     const downloadMatch = /^\/api\/files\/([^/]+)\/download$/.exec(pathName)
     if (request.method === 'GET' && downloadMatch?.[1]) {
       await handleDownload(request, response, app, service, sessionId, decodeURIComponent(downloadMatch[1]))
+      return
+    }
+    const previewMatch = /^\/api\/files\/([^/]+)\/preview$/.exec(pathName)
+    if (request.method === 'GET' && previewMatch?.[1]) {
+      await handlePreview(request, response, app, service, sessionId, decodeURIComponent(previewMatch[1]))
       return
     }
     const fileMatch = /^\/api\/files\/([^/]+)$/.exec(pathName)
@@ -249,6 +260,13 @@ async function handleList(response: ServerResponse, app: AppContext, service: St
     // If Telegram history sync fails transiently, still return stored metadata.
   }
   const files = await listFiles(app.prisma, account.userId)
+  if (app.thumbnailCache.queueEnabled()) {
+    for (const file of files) {
+      if (!file.mimeType.startsWith('image/') || file.thumbnailStatus !== 'PENDING') continue
+      void app.thumbnailCache.enqueue(file.id).catch(() => undefined)
+    }
+    void drainThumbnailQueue(app.prisma, app.thumbnailCache, service, account.userId, 2).catch(() => undefined)
+  }
   sendJson(response, 200, { ok: true, files })
 }
 
@@ -288,10 +306,28 @@ async function handleUpload(request: IncomingMessage, response: ServerResponse, 
       telegramRemoteId: uploaded.remoteId,
       status: 'UPLOADED',
     })
+    if (file.mimeType.startsWith('image/')) {
+      void app.thumbnailCache.enqueue(file.id).catch(() => undefined)
+      void drainThumbnailQueue(app.prisma, app.thumbnailCache, service, account.userId, 1).catch(() => undefined)
+    }
     sendJson(response, 201, { ok: true, file })
   } finally {
     rmSync(tempDir, { recursive: true, force: true })
   }
+}
+
+async function handlePreview(request: IncomingMessage, response: ServerResponse, app: AppContext, service: StorageService, sessionId: string, fileId: string): Promise<void> {
+  const account = await ensureAccount(app, service, sessionId)
+  const file = await getFileForUser(app.prisma, account.userId, fileId)
+  if (!file) {
+    sendJson(response, 404, { ok: false, code: 'NOT_FOUND', message: 'Not found.' })
+    return
+  }
+  if (file.mimeType.startsWith('image/')) {
+    const served = await tryServeImageThumbnail(response, app, service, account.userId, file)
+    if (served) return
+  }
+  await streamSavedDocument(request, response, app, service, account.userId, file, true)
 }
 
 async function handleDownload(request: IncomingMessage, response: ServerResponse, app: AppContext, service: StorageService, sessionId: string, fileId: string): Promise<void> {
@@ -301,12 +337,24 @@ async function handleDownload(request: IncomingMessage, response: ServerResponse
     sendJson(response, 404, { ok: false, code: 'NOT_FOUND', message: 'Not found.' })
     return
   }
+  await streamSavedDocument(request, response, app, service, account.userId, file, false)
+}
+
+async function streamSavedDocument(
+  request: IncomingMessage,
+  response: ServerResponse,
+  app: AppContext,
+  service: StorageService,
+  userId: string,
+  file: NonNullable<Awaited<ReturnType<typeof getFileForUser>>>,
+  inline: boolean,
+): Promise<void> {
   let downloaded: Awaited<ReturnType<StorageService['downloadSavedDocument']>>
   try {
     downloaded = await service.downloadSavedDocument(file.telegramMessageId, file.telegramRemoteId)
   } catch (error) {
     if (error instanceof AppError && error.code === 'FILE_NOT_FOUND') {
-      await markFileDeleted(app.prisma, account.userId, file.id).catch(() => undefined)
+      await markFileDeleted(app.prisma, userId, file.id).catch(() => undefined)
       sendJson(response, 404, { ok: false, code: 'NOT_FOUND', message: 'Not found.' })
       return
     }
@@ -326,9 +374,63 @@ async function handleDownload(request: IncomingMessage, response: ServerResponse
     'content-length': String(length),
     'accept-ranges': 'bytes',
     ...(range ? { 'content-range': `bytes ${start}-${end}/${downloaded.size}` } : {}),
-    'content-disposition': `attachment; filename="${file.name}"`,
+    'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${file.name}"`,
   })
   createReadStream(downloaded.path, { start, end }).pipe(response)
+}
+
+async function tryServeImageThumbnail(
+  response: ServerResponse,
+  app: AppContext,
+  service: StorageService,
+  userId: string,
+  file: NonNullable<Awaited<ReturnType<typeof getFileForUser>>>,
+): Promise<boolean> {
+  const cachedMeta = await app.thumbnailCache.getMeta(file.id).catch(() => null)
+  const effectiveStatus = cachedMeta?.status ?? file.thumbnailStatus
+  const effectiveThumbFileId = cachedMeta?.fileId ?? file.thumbnailFileId
+  const effectiveMimeType = cachedMeta?.mimeType ?? file.thumbnailMimeType
+  if (!cachedMeta) {
+    process.stdout.write(`${JSON.stringify({ ok: true, operation: 'thumbnail.cache_miss', fileId: file.id })}\n`)
+  }
+
+  if (effectiveStatus === 'READY' && effectiveThumbFileId) {
+    try {
+      const thumb = await service.downloadFile(effectiveThumbFileId)
+      response.writeHead(200, {
+        'content-type': effectiveMimeType || 'image/jpeg',
+        'content-length': String(thumb.size),
+        'cache-control': 'private, max-age=86400',
+      })
+      response.end(Buffer.from(thumb.bytes))
+      process.stdout.write(`${JSON.stringify({ ok: true, operation: 'thumbnail.cache_hit', fileId: file.id })}\n`)
+      return true
+    } catch {
+      await updateFileThumbnail(app.prisma, userId, file.id, {
+        thumbnailStatus: 'FAILED',
+        thumbnailFileId: null,
+        thumbnailMimeType: null,
+        thumbnailError: 'THUMBNAIL_STREAM_FAILED',
+      }).catch(() => undefined)
+    }
+  }
+
+  if (effectiveStatus === 'PENDING' || effectiveStatus === 'FAILED' || effectiveStatus === 'MISSING') {
+    const locked = await app.thumbnailCache.acquireLock(file.id).catch(() => false)
+    if (locked) {
+      await updateFileThumbnail(app.prisma, userId, file.id, {
+        thumbnailStatus: 'PENDING',
+        thumbnailError: null,
+      }).catch(() => undefined)
+      await app.thumbnailCache.enqueue(file.id).catch(() => undefined)
+      void drainThumbnailQueue(app.prisma, app.thumbnailCache, service, userId, 1).catch(() => undefined)
+      process.stdout.write(`${JSON.stringify({ ok: true, operation: 'thumbnail.lock_acquired', fileId: file.id })}\n`)
+    } else {
+      process.stdout.write(`${JSON.stringify({ ok: true, operation: 'thumbnail.lock_skipped', fileId: file.id })}\n`)
+    }
+  }
+
+  return false
 }
 
 function readByteRange(header: string | undefined, size: number): { start: number; end: number } | null {

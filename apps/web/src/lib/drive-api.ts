@@ -22,6 +22,7 @@ export interface DriveFile {
   mimeType: string
   size: number
   status: string
+  thumbnailStatus: string
   folderId: string | null
 }
 
@@ -286,6 +287,12 @@ export async function downloadDriveFile(id: string, range?: string | null): Prom
   const headers = new Headers()
   if (range) headers.set('range', range)
   return api(`/api/files/${encodeURIComponent(id)}/download`, { headers })
+}
+
+export async function previewDriveFile(id: string, range?: string | null): Promise<Response> {
+  const headers = new Headers()
+  if (range) headers.set('range', range)
+  return api(`/api/files/${encodeURIComponent(id)}/preview`, { headers })
 }
 
 export async function createDirectUploadTarget(): Promise<{

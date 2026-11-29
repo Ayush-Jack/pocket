@@ -8,6 +8,7 @@ export {
   markFileDeleted,
   saveSignedInAccount,
   syncSavedMessagesFiles,
+  updateFileThumbnail,
   type PublicFile,
   type RemoteSavedFile,
   type SignedInAccount,

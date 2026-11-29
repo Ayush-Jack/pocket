@@ -77,6 +77,7 @@ export interface PublicFile {
   mimeType: string
   size: number
   status: string
+  thumbnailStatus: string
   folderId: string | null
 }
 
@@ -85,6 +86,8 @@ export interface StoredFile extends PublicFile {
   telegramMessageId: string
   telegramFileId: string
   telegramRemoteId: string | null
+  thumbnailFileId: string | null
+  thumbnailMimeType: string | null
 }
 
 export async function getAccount(
@@ -130,6 +133,8 @@ export async function getFileForUser(
     telegramMessageId: file.telegramMessageId,
     telegramFileId: file.telegramFileId,
     telegramRemoteId: file.telegramRemoteId,
+    thumbnailFileId: file.thumbnailFileId,
+    thumbnailMimeType: file.thumbnailMimeType,
   }
 }
 
@@ -304,12 +309,36 @@ export async function createUploadedFile(
       telegramFileId: reference.telegramFileId,
       telegramRemoteId: reference.telegramRemoteId,
       status: 'UPLOADED',
+      thumbnailStatus: reference.mimeType.startsWith('image/') ? 'PENDING' : 'MISSING',
       uploadJobs: {
         create: { userId, state: 'UPLOADED', progress: 100 },
       },
     },
   })
   return toPublicFile(file)
+}
+
+export async function updateFileThumbnail(
+  prisma: PrismaClient,
+  userId: string,
+  fileId: string,
+  input: {
+    thumbnailStatus: 'PENDING' | 'READY' | 'FAILED' | 'MISSING'
+    thumbnailFileId?: string | null
+    thumbnailMimeType?: string | null
+    thumbnailError?: string | null
+  },
+): Promise<void> {
+  await prisma.file.updateMany({
+    where: { id: fileId, userId, status: { not: 'DELETED' } },
+    data: {
+      thumbnailStatus: input.thumbnailStatus,
+      thumbnailFileId: input.thumbnailFileId ?? null,
+      thumbnailMimeType: input.thumbnailMimeType ?? null,
+      thumbnailError: input.thumbnailError ?? null,
+      thumbnailUpdatedAt: new Date(),
+    },
+  })
 }
 
 export async function markFileDeleted(
@@ -334,6 +363,7 @@ function toPublicFile(file: {
   mimeType: string
   size: bigint
   status: string
+  thumbnailStatus: string
   folderId: string | null
 }): PublicFile {
   return {
@@ -342,6 +372,7 @@ function toPublicFile(file: {
     mimeType: file.mimeType,
     size: Number(file.size),
     status: file.status,
+    thumbnailStatus: file.thumbnailStatus,
     folderId: file.folderId,
   }
 }
