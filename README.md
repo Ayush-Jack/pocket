@@ -38,12 +38,26 @@ Fill `.env`:
 - `SESSION_SECRET` with at least 16 random characters
 - `APP_URL=http://localhost:3000`
 - `API_URL=http://localhost:4000`
+- Optional thumbnail cache/queue (Upstash free tier):
+  - `UPSTASH_REDIS_REST_URL`
+  - `UPSTASH_REDIS_REST_TOKEN`
+  - `THUMBNAIL_REDIS_ENABLED=true`
+  - `THUMBNAIL_QUEUE_ENABLED=true`
+  - `THUMBNAIL_LOCK_TTL_SEC=30`
+  - `THUMBNAIL_META_TTL_SEC=3600`
 
 Create the tables:
 
 ```powershell
 npm run db:migrate
 ```
+
+### Thumbnail rollout checklist
+
+1. Deploy schema + app code first (safe fallback still serves original files).
+2. Set Upstash env values and keep `THUMBNAIL_REDIS_ENABLED=true`.
+3. Verify API logs contain `thumbnail.cache_hit`, `thumbnail.lock_acquired`, and `thumbnail.failed`.
+4. If needed, disable quickly by setting `THUMBNAIL_REDIS_ENABLED=false` and redeploy.
 
 ## Run
 

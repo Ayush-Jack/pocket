@@ -644,8 +644,11 @@ async function uploadSingleFileWithRetry(
 
 function MediaTile({ file, onOpen }: { file: DriveFile; onOpen: () => void }) {
   const [failed, setFailed] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const video = file.mimeType.startsWith('video/')
   const src = `/files/${file.id}/preview`
+  const thumbPending = file.thumbnailStatus === 'PENDING'
+  const thumbFailed = file.thumbnailStatus === 'FAILED'
 
   return (
     <li data-drive-rise="" className="clay mb-3 break-inside-avoid overflow-hidden p-2">
@@ -672,10 +675,20 @@ function MediaTile({ file, onOpen }: { file: DriveFile; onOpen: () => void }) {
             preload="metadata"
             className="pointer-events-none block h-auto w-full"
             onError={() => setFailed(true)}
+            onLoadedData={() => setLoaded(true)}
           />
         ) : (
-          <img src={src} alt="" className="block h-auto w-full" onError={() => setFailed(true)} />
+          <img src={src} alt="" className="block h-auto w-full" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />
         )}
+        {!failed && !loaded ? (
+          <span className="pointer-events-none absolute inset-0 animate-pulse bg-[var(--field)]/55" />
+        ) : null}
+        {thumbPending && !failed ? (
+          <span className="clay-pill pointer-events-none absolute right-3 top-3 bg-[var(--clay)] px-2 py-1 text-[10px]">Preparing preview…</span>
+        ) : null}
+        {thumbFailed && !failed ? (
+          <span className="clay-pill pointer-events-none absolute right-3 top-3 bg-[var(--peach)] px-2 py-1 text-[10px]">Preview retrying…</span>
+        ) : null}
         {video && !failed ? (
           <span className="clay-pill pointer-events-none absolute bottom-3 left-3 bg-[var(--clay)] px-2 py-1 text-xs">Play</span>
         ) : null}

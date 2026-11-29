@@ -37,6 +37,7 @@ export interface LocalTelegramFile {
   fileId: string
   size: number
   path: string
+  mimeType?: string
 }
 
 export interface LatestTestUpload {
@@ -94,6 +95,7 @@ export interface TelegramStorageService {
   uploadFile(localPath: string): Promise<UploadedTelegramFile>
   downloadFile(fileId: string): Promise<DownloadedTelegramFile>
   downloadSavedDocument(messageId: string, remoteId?: string | null): Promise<LocalTelegramFile>
+  downloadSavedThumbnail(messageId: string, remoteId?: string | null): Promise<LocalTelegramFile | null>
   deleteFile(messageId: string): Promise<DeletedTelegramMessage>
   getFileMetadata(): Promise<never>
   searchFiles(): Promise<never>

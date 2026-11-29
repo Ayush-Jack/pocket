@@ -58,6 +58,13 @@ enum FileStatus {
   DELETED
 }
 
+enum ThumbnailStatus {
+  PENDING
+  READY
+  FAILED
+  MISSING
+}
+
 model File {
   id                String       @id @default(cuid())
   userId            String
@@ -72,6 +79,11 @@ model File {
   telegramFileId    String
   telegramRemoteId  String?
   status            FileStatus
+  thumbnailStatus   ThumbnailStatus @default(PENDING)
+  thumbnailFileId   String?
+  thumbnailMimeType String?
+  thumbnailError    String?
+  thumbnailUpdatedAt DateTime?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
   uploadJobs        UploadJob[]

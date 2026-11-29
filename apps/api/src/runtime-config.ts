@@ -42,6 +42,15 @@ export interface RuntimeConfig {
   databaseEncryptionKey: string
 }
 
+export interface ThumbnailRuntimeConfig {
+  enabled: boolean
+  queueEnabled: boolean
+  redisUrl: string
+  redisToken: string
+  lockTtlSec: number
+  metaTtlSec: number
+}
+
 const DEVICE_SESSION_ID = /^[a-f0-9]{32}$/
 
 export function isDeviceSessionId(sessionId: string): boolean {
@@ -100,4 +109,18 @@ function readEncryptionKey(dataDir: string): string {
   writeFileSync(keyPath, `${key}\n`, { encoding: 'utf8', mode: 0o600 })
   log('info', 'tdlib.encryption-key', { created: true })
   return key
+}
+
+export function readThumbnailRuntimeConfig(): ThumbnailRuntimeConfig {
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim() ?? ''
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim() ?? ''
+  const defaultEnabled = redisUrl.length > 0 && redisToken.length > 0
+  return {
+    enabled: (process.env.THUMBNAIL_REDIS_ENABLED?.trim() ?? String(defaultEnabled)) === 'true',
+    queueEnabled: (process.env.THUMBNAIL_QUEUE_ENABLED?.trim() ?? 'true') === 'true',
+    redisUrl,
+    redisToken,
+    lockTtlSec: Number(process.env.THUMBNAIL_LOCK_TTL_SEC ?? '30') || 30,
+    metaTtlSec: Number(process.env.THUMBNAIL_META_TTL_SEC ?? '3600') || 3600,
+  }
 }

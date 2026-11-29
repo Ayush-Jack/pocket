@@ -552,6 +552,47 @@ export class TdlibTelegramStorage implements TelegramStorageService {
     throw new AppError('FILE_NOT_FOUND', 'The file was removed from Telegram Saved Messages.')
   }
 
+  async downloadSavedThumbnail(messageId: string, remoteId?: string | null): Promise<LocalTelegramFile | null> {
+    if (this.lastAuthState?._ !== 'authorizationStateReady') {
+      throw new AppError('NOT_AUTHORIZED', 'Telegram authorization is not complete.')
+    }
+    const saved = await this.getSavedMessagesChat()
+    const chatId = requireSafeInteger(saved.chatId, 'DOWNLOAD_FAILED', 'The file could not be downloaded.')
+    const messageIdNumber = requireSafeInteger(messageId, 'DOWNLOAD_FAILED', 'The file could not be downloaded.')
+    const client = this.requireClient()
+
+    let message: unknown = null
+    try {
+      message = await client.invoke({
+        _: 'getMessage',
+        chat_id: chatId,
+        message_id: messageIdNumber,
+      })
+    } catch {
+      await this.listFiles().catch(() => [])
+      try {
+        message = await client.invoke({
+          _: 'getMessage',
+          chat_id: chatId,
+          message_id: messageIdNumber,
+        })
+      } catch {
+        message = null
+      }
+    }
+
+    if (!message && typeof remoteId === 'string' && remoteId.length > 0) {
+      return null
+    }
+    if (!message) {
+      throw new AppError('FILE_NOT_FOUND', 'The file was removed from Telegram Saved Messages.')
+    }
+
+    const thumbFileId = readThumbnailFileId(message)
+    if (!thumbFileId) return null
+    return this.ensureLocalFile(thumbFileId)
+  }
+
   deleteFile(messageId: string): Promise<DeletedTelegramMessage> {
     return this.deleteSavedMessage(messageId)
   }
@@ -870,4 +911,21 @@ function requireSafeInteger(value: string, code: string, message: string): numbe
 
 export function createTelegramStorageService(options: TelegramClientOptions): TelegramStorageService {
   return new TdlibTelegramStorage(options)
+}
+
+function readThumbnailFileId(message: unknown): string | null {
+  if (!message || typeof message !== 'object') return null
+  const content = (message as Record<string, unknown>).content
+  if (!content || typeof content !== 'object') return null
+  const contentRecord = content as Record<string, unknown>
+  if (contentRecord._ !== 'messageDocument') return null
+  const document = contentRecord.document
+  if (!document || typeof document !== 'object') return null
+  const thumb = (document as Record<string, unknown>).thumbnail
+  if (!thumb || typeof thumb !== 'object') return null
+  const thumbFile = (thumb as Record<string, unknown>).file
+  if (!thumbFile || typeof thumbFile !== 'object') return null
+  const id = (thumbFile as Record<string, unknown>).id
+  if (typeof id === 'number' || typeof id === 'string') return String(id)
+  return null
 }
