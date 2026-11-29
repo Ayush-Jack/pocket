@@ -1,36 +1,35 @@
-import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
-import { isSessionId, sessionIdFromBytes } from './session'
+import type { DeviceInfo } from './api'
 
-const KEY = 'pocket_session'
+const TOKEN_KEY = 'pocket_device_token'
+/** Cookie-style session id from the MVP, before device tokens. Removed on first load. */
+const LEGACY_SESSION_KEY = 'pocket_session'
 
-/** Web export (screenshots only) has no SecureStore; keep the id in memory there. */
+/** Web export (screenshots only) has no SecureStore; keep the token in memory there. */
 let memory: string | null = null
 
-async function read(): Promise<string | null> {
+/** The gateway device token, kept in the iOS Keychain / Android Keystore. Never a Telegram credential. */
+export async function loadDeviceToken(): Promise<string | null> {
   if (Platform.OS === 'web') return memory
-  return SecureStore.getItemAsync(KEY)
+  await SecureStore.deleteItemAsync(LEGACY_SESSION_KEY).catch(() => undefined)
+  return SecureStore.getItemAsync(TOKEN_KEY)
 }
 
-async function write(value: string): Promise<void> {
+/** Saves a new token, or removes it when given null (sign-out or revoked). */
+export async function saveDeviceToken(token: string | null): Promise<void> {
   if (Platform.OS === 'web') {
-    memory = value
+    memory = token
     return
   }
-  await SecureStore.setItemAsync(KEY, value)
+  if (token) await SecureStore.setItemAsync(TOKEN_KEY, token)
+  else await SecureStore.deleteItemAsync(TOKEN_KEY)
 }
 
-/** The per-device session id, kept in the OS keychain/keystore. Never a Telegram credential. */
-export async function loadDeviceSession(): Promise<string> {
-  const existing = await read()
-  if (isSessionId(existing)) return existing
-  return rotateDeviceSession()
-}
-
-/** New id after sign-out, like the web clearing its cookie. */
-export async function rotateDeviceSession(): Promise<string> {
-  const id = sessionIdFromBytes(Crypto.getRandomBytes(16))
-  await write(id)
-  return id
+/** Name and platform shown for this device on the server (`POST /api/devices`). */
+export function deviceInfo(): DeviceInfo {
+  if (Platform.OS === 'ios') return { name: Platform.isPad ? 'iPad' : 'iPhone', platform: 'ios' }
+  const constants = Platform.constants as { Brand?: string; Model?: string }
+  const name = [constants.Brand, constants.Model].filter(Boolean).join(' ').trim()
+  return { name: (name || 'Android').slice(0, 64), platform: 'android' }
 }

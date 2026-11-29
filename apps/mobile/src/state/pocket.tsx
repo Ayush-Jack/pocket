@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { createPocketClient, normalizeBaseUrl, type DriveData, type PocketClient } from '../lib/api'
-import { loadDeviceSession, rotateDeviceSession } from '../lib/device'
+import { SIGNED_OUT_MESSAGE, createPocketClient, normalizeBaseUrl, type DriveData, type PocketClient } from '../lib/api'
+import { deviceInfo, loadDeviceToken, saveDeviceToken } from '../lib/device'
 
 interface PocketState {
-  /** Null until the device session is loaded, or when EXPO_PUBLIC_API_URL is missing. */
+  /** Null until the device token is read from secure storage, or when EXPO_PUBLIC_API_URL is missing. */
   client: PocketClient | null
   configError: string | null
   drive: DriveData | null
@@ -28,19 +28,30 @@ function configuredBaseUrl(): { url: string | null; error: string | null } {
 const config = configuredBaseUrl()
 
 export function PocketProvider({ children }: { children: ReactNode }) {
-  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [client, setClient] = useState<PocketClient | null>(null)
   const [drive, setDrive] = useState<DriveData | null>(null)
   const [driveError, setDriveError] = useState<string | null>(null)
   const [loadingDrive, setLoadingDrive] = useState(false)
 
   useEffect(() => {
-    void loadDeviceSession().then(setSessionId)
+    if (!config.url) return
+    const baseUrl = config.url
+    void loadDeviceToken().then((token) => {
+      setClient(
+        createPocketClient({
+          baseUrl,
+          token,
+          device: deviceInfo(),
+          saveToken: saveDeviceToken,
+          // Revoked or unknown token: drop the drive so the screens send the user back to sign-in.
+          onSignedOut: () => {
+            setDrive(null)
+            setDriveError(SIGNED_OUT_MESSAGE)
+          },
+        }),
+      )
+    })
   }, [])
-
-  const client = useMemo(
-    () => (config.url && sessionId ? createPocketClient({ baseUrl: config.url, sessionId }) : null),
-    [sessionId],
-  )
 
   const refresh = useCallback(async () => {
     if (!client) return
@@ -64,7 +75,7 @@ export function PocketProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     if (client) await client.logout()
     setDrive(null)
-    setSessionId(await rotateDeviceSession())
+    setDriveError(null)
   }, [client])
 
   const value = useMemo<PocketState>(
