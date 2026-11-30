@@ -10,7 +10,8 @@ import { colors, text } from '../../theme'
 /** Upload: pick photos, videos or documents and save them to Telegram. */
 export default function Create() {
   const insets = useSafeAreaInsets()
-  const { client, refresh } = usePocket()
+  const { client, drive, refresh } = usePocket()
+
   return (
     <View style={styles.root}>
       <StatusBar style="dark" />
@@ -21,6 +22,8 @@ export default function Create() {
           {client ? (
             <UploadPanel
               client={client}
+              // Shared files wait until the account has loaded, so a sign-in detour does not lose them.
+              acceptShared={!!drive}
               onSaved={() => {
                 impact()
                 void refresh()

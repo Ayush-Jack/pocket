@@ -62,6 +62,8 @@ export default function FolderScreen() {
       {uploading && client ? (
         <UploadPanel
           client={client}
+          // Shared files keep going to the Create tab; this panel only takes picked files.
+          acceptShared={false}
           folderId={folder.id}
           onSaved={() => {
             impact()

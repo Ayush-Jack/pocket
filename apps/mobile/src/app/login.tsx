@@ -5,6 +5,7 @@ import { BootLoader } from '../components/boot-loader'
 import { Screen } from '../components/screen'
 import { BrandHeader, Card, Notice, PillButton } from '../components/ui'
 import { canResetStep, promptFor, type AuthStatus } from '../lib/api'
+import { sharedCount } from '../lib/share-inbox'
 import { usePocket } from '../state/pocket'
 import { clay, colors, fonts, text } from '../theme'
 
@@ -21,7 +22,8 @@ export default function Login() {
 
   const apply = useCallback((next: AuthStatus) => {
     if (next.ready) {
-      router.replace('/photos')
+      // Back to the upload screen when sign-in interrupted a share from another app.
+      router.replace(sharedCount() > 0 ? '/create' : '/photos')
       return
     }
     setStatus(next)
