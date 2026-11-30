@@ -195,6 +195,7 @@ export default function Viewer() {
             <View style={styles.actions}>
               <Action icon="share" label={busy === 'download' ? 'Sharing…' : 'Share'} disabled={!!busy} onPress={() => void actions.download(file)} />
               <Action icon="info-outline" label="Info" onPress={() => details(file)} />
+              <Action icon="drive-file-move-outline" label="Folder" onPress={() => router.push({ pathname: '/move', params: { id: file.id } })} />
               <Action icon="delete-outline" label={busy === 'delete' ? 'Deleting…' : 'Bin'} disabled={!!busy} onPress={() => remove(file)} />
             </View>
             {actions.messageFor(file.id) ? <Text style={styles.message}>{actions.messageFor(file.id)}</Text> : null}

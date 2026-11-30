@@ -63,8 +63,19 @@ function warn(message: string) {
 /**
  * Multi-file upload with the same 2 GB pre-check and one-by-one saving as the web form.
  * With `acceptShared`, files shared from other apps (share inbox) are added to the queue.
+ * With `folderId`, saved files are filed into that folder.
  */
-export function UploadPanel({ client, onSaved, acceptShared }: { client: PocketClient; onSaved: () => void; acceptShared: boolean }) {
+export function UploadPanel({
+  client,
+  onSaved,
+  acceptShared,
+  folderId = null,
+}: {
+  client: PocketClient
+  onSaved: () => void
+  acceptShared: boolean
+  folderId?: string | null
+}) {
   const [chosen, setChosen] = useState<Queued[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -123,7 +134,7 @@ export function UploadPanel({ client, onSaved, acceptShared }: { client: PocketC
         if (next === null) return
         last = next
         update(item.key, { progress: next })
-      })
+      }, folderId)
     }
     let saved = 0
     const failed: string[] = []

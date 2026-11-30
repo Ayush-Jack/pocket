@@ -15,6 +15,15 @@ export interface DriveData {
   files: DriveFile[]
 }
 
+/** Mirrors DriveFolder in apps/web/src/lib/drive-api.ts. */
+export interface Folder {
+  id: string
+  name: string
+  fileCount: number
+  createdAt: string
+  updatedAt: string
+}
+
 export interface Result<T> {
   ok: boolean
   data?: T
@@ -216,6 +225,73 @@ export function createPocketClient(options: PocketClientOptions) {
     }
   }
 
+  /** Calls a folder route; any failure becomes a friendly message instead of throwing. */
+  async function folderCall<T extends { ok?: boolean; message?: string }>(
+    pathname: string,
+    init: RequestInit,
+    fallback: string,
+  ): Promise<Result<T>> {
+    try {
+      const data = await json<T>(pathname, init)
+      return data.ok ? { ok: true, data } : { ok: false, message: data.message ?? fallback }
+    } catch (error) {
+      return { ok: false, message: error instanceof SignedOutError ? error.message : fallback }
+    }
+  }
+
+  const jsonBody = (method: string, body: unknown): RequestInit => ({
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+
+  /** The user's folders (`GET /api/folders`). Older gateways without folders answer with an error. */
+  async function folders(): Promise<Result<{ rootFolderId: string; folders: Folder[] }>> {
+    const result = await folderCall<{ ok?: boolean; rootFolderId?: string; folders?: Folder[]; message?: string }>(
+      '/api/folders',
+      {},
+      'Folders could not be loaded.',
+    )
+    if (!result.ok || !result.data?.rootFolderId || !Array.isArray(result.data.folders)) {
+      return { ok: false, message: result.message ?? 'Folders could not be loaded.' }
+    }
+    return { ok: true, data: { rootFolderId: result.data.rootFolderId, folders: result.data.folders } }
+  }
+
+  async function createFolder(name: string): Promise<Result<Folder>> {
+    const result = await folderCall<{ ok?: boolean; folder?: Folder; message?: string }>('/api/folders', jsonBody('POST', { name }), 'The folder was not created.')
+    return result.ok && result.data?.folder ? { ok: true, data: result.data.folder } : { ok: false, message: result.message ?? 'The folder was not created.' }
+  }
+
+  async function renameFolder(id: string, name: string): Promise<Result<Folder>> {
+    const result = await folderCall<{ ok?: boolean; folder?: Folder; message?: string }>(
+      `/api/folders/${encodeURIComponent(id)}`,
+      jsonBody('PATCH', { name }),
+      'The folder was not renamed.',
+    )
+    return result.ok && result.data?.folder ? { ok: true, data: result.data.folder } : { ok: false, message: result.message ?? 'The folder was not renamed.' }
+  }
+
+  /** Deletes the folder; its files move back to My Drive. Nothing is deleted in Telegram. */
+  async function deleteFolder(id: string): Promise<Result<{ movedFiles: number }>> {
+    const result = await folderCall<{ ok?: boolean; movedFiles?: number; message?: string }>(
+      `/api/folders/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      'The folder was not deleted.',
+    )
+    return result.ok ? { ok: true, data: { movedFiles: result.data?.movedFiles ?? 0 } } : { ok: false, message: result.message }
+  }
+
+  /** folderId null moves the files out of any folder, back to My Drive. */
+  async function moveFiles(fileIds: string[], folderId: string | null): Promise<Result<{ moved: number }>> {
+    const result = await folderCall<{ ok?: boolean; moved?: number; message?: string }>(
+      '/api/files/move',
+      jsonBody('POST', { fileIds, folderId }),
+      'The files were not moved.',
+    )
+    return result.ok ? { ok: true, data: { moved: result.data?.moved ?? 0 } } : { ok: false, message: result.message }
+  }
+
   /** Raw-bytes upload straight to the gateway (`POST /api/files`, 2 GB limit enforced there too). */
   function uploadRequest(fileName: string): { url: string; headers: Record<string, string> } {
     return { url: url('/api/files'), headers: { ...authHeaders(), 'x-file-name': encodeURIComponent(fileName) } }
@@ -225,7 +301,23 @@ export function createPocketClient(options: PocketClientOptions) {
     return url(`/api/files/${encodeURIComponent(id)}/${kind}`)
   }
 
-  return { baseUrl, authHeaders, noteResponse, authStatus, submitAuth, logout, drive, deleteFile, uploadRequest, fileUrl }
+  return {
+    baseUrl,
+    authHeaders,
+    noteResponse,
+    authStatus,
+    submitAuth,
+    logout,
+    drive,
+    deleteFile,
+    folders,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    moveFiles,
+    uploadRequest,
+    fileUrl,
+  }
 }
 
 function normalizeAuth(data: Partial<AuthStatus>): AuthStatus {
