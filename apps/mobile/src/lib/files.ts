@@ -11,6 +11,8 @@ export interface DriveFile {
   status: string
   thumbnailStatus: string
   folderId: string | null
+  /** ISO upload time; older gateways don't send it yet. */
+  createdAt?: string
 }
 
 /** Mirrors Account in apps/web/src/lib/drive-api.ts. */

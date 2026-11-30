@@ -5,7 +5,7 @@
     "scheme": "pocket",
     "version": "0.1.0",
     "orientation": "portrait",
-    "icon": "./assets/logo.png",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "backgroundColor": "#e7eef6",
     "ios": {
@@ -16,7 +16,7 @@
       "package": "me.ayushsrivastava.pocket",
       "adaptiveIcon": {
         "backgroundColor": "#e7eef6",
-        "foregroundImage": "./assets/logo.png"
+        "foregroundImage": "./assets/adaptive-icon.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -39,6 +39,18 @@
     ],
     "experiments": {
       "typedRoutes": false
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3942bc0f-f661-4209-8a13-eff4fc7b6099"
+      }
+    },
+    "owner": "ayush-jack",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/3942bc0f-f661-4209-8a13-eff4fc7b6099"
     }
   }
 }

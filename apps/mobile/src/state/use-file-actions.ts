@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { confirmDelete } from '../lib/confirm'
 import type { DriveFile } from '../lib/files'
+import { impact } from '../lib/haptics'
 import { downloadAndShare } from '../lib/transfer'
 import { usePocket } from './pocket'
 
@@ -15,6 +16,7 @@ export function useFileActions() {
   async function download(file: DriveFile) {
     if (!client || busy) return
     setBusy({ id: file.id, kind: 'download' })
+    impact()
     const result = await downloadAndShare(client, file)
     setBusy(null)
     if (!result.ok) note(file.id, result.message ?? 'The file could not be downloaded.')
@@ -30,6 +32,7 @@ export function useFileActions() {
       note(file.id, result.message ?? 'The file was not deleted.')
       return false
     }
+    impact()
     removeLocal(file.id)
     void refresh()
     return true

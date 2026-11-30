@@ -79,6 +79,8 @@ export interface PublicFile {
   status: string
   thumbnailStatus: string
   folderId: string | null
+  /** Upload time (ISO 8601), so clients can group files by date. */
+  createdAt: string
 }
 
 export interface StoredFile extends PublicFile {
@@ -365,6 +367,7 @@ function toPublicFile(file: {
   status: string
   thumbnailStatus: string
   folderId: string | null
+  createdAt: Date
 }): PublicFile {
   return {
     id: file.id,
@@ -374,6 +377,7 @@ function toPublicFile(file: {
     status: file.status,
     thumbnailStatus: file.thumbnailStatus,
     folderId: file.folderId,
+    createdAt: file.createdAt.toISOString(),
   }
 }
 

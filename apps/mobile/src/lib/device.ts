@@ -29,7 +29,8 @@ export async function saveDeviceToken(token: string | null): Promise<void> {
 /** Name and platform shown for this device on the server (`POST /api/devices`). */
 export function deviceInfo(): DeviceInfo {
   if (Platform.OS === 'ios') return { name: Platform.isPad ? 'iPad' : 'iPhone', platform: 'ios' }
-  const constants = Platform.constants as { Brand?: string; Model?: string }
+  // Platform.constants is undefined in the web export (used for screenshots).
+  const constants = (Platform.constants ?? {}) as { Brand?: string; Model?: string }
   const name = [constants.Brand, constants.Model].filter(Boolean).join(' ').trim()
   return { name: (name || 'Android').slice(0, 64), platform: 'android' }
 }
