@@ -18,6 +18,7 @@ import Animated, {
 import { SIGNED_OUT_MESSAGE, type PocketClient } from '../lib/api'
 import { fileExt, formatSize, nextProgress, splitBySize, type PickedFile } from '../lib/files'
 import { tap } from '../lib/haptics'
+import { subscribeShared, takeShared } from '../lib/share-inbox'
 import { uploadPicked } from '../lib/transfer'
 import { clay, colors, fonts, text } from '../theme'
 import { Chip, Notice, PillButton } from './ui'
@@ -59,8 +60,11 @@ function warn(message: string) {
   else Alert.alert('Too large', message)
 }
 
-/** Multi-file upload with the same 2 GB pre-check and one-by-one saving as the web form. */
-export function UploadPanel({ client, onSaved }: { client: PocketClient; onSaved: () => void }) {
+/**
+ * Multi-file upload with the same 2 GB pre-check and one-by-one saving as the web form.
+ * With `acceptShared`, files shared from other apps (share inbox) are added to the queue.
+ */
+export function UploadPanel({ client, onSaved, acceptShared }: { client: PocketClient; onSaved: () => void; acceptShared: boolean }) {
   const [chosen, setChosen] = useState<Queued[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -69,12 +73,17 @@ export function UploadPanel({ client, onSaved }: { client: PocketClient; onSaved
     const result = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true, type: '*/*' })
     if (result.canceled) return
     tap()
-    const picked: PickedFile[] = result.assets.map((asset) => ({
-      uri: asset.uri,
-      name: asset.name,
-      size: sizeOf(asset),
-      mimeType: asset.mimeType,
-    }))
+    add(
+      result.assets.map((asset) => ({
+        uri: asset.uri,
+        name: asset.name,
+        size: sizeOf(asset),
+        mimeType: asset.mimeType,
+      })),
+    )
+  }
+
+  function add(picked: PickedFile[]) {
     const { allowed, tooBig } = splitBySize(picked)
     if (tooBig.length > 0) {
       warn(`These files are larger than 2 GB and were not added:\n${tooBig.map((f) => `${f.name} (${formatSize(f.size)})`).join('\n')}`)
@@ -88,6 +97,16 @@ export function UploadPanel({ client, onSaved }: { client: PocketClient; onSaved
     })
     setMessage(null)
   }
+
+  useEffect(() => {
+    if (!acceptShared) return
+    const drain = () => {
+      const files = takeShared()
+      if (files.length) add(files)
+    }
+    drain()
+    return subscribeShared(drain)
+  }, [acceptShared])
 
   async function upload() {
     const pending = chosen.filter((item) => item.status !== 'saved')

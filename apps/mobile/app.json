@@ -3,7 +3,7 @@
     "name": "Pocket",
     "slug": "pocket",
     "scheme": "pocket",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -34,6 +34,18 @@
           "image": "./assets/logo.png",
           "imageWidth": 160,
           "backgroundColor": "#e7eef6"
+        }
+      ],
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": [
+            "*/*"
+          ],
+          "androidMultiIntentFilters": [
+            "*/*"
+          ],
+          "disableIOS": true
         }
       ]
     ],
