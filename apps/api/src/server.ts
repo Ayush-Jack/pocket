@@ -3,6 +3,7 @@ import { createReadStream, createWriteStream, mkdirSync, rmSync } from 'node:fs'
 import { createServer, request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { MAX_UPLOAD_BYTES, UPLOAD_DEADLINE_MS } from '@telegram-drive/types'
 import { AppError, createTelegramStorageService } from '@telegram-drive/telegram'
 import {
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
   })
 }
 
-interface AppContext {
+export interface AppContext {
   secret: string
   sessions: DeviceSessions
   prisma: MetadataClient
@@ -98,7 +99,7 @@ interface AppContext {
   devices: DeviceStore
 }
 
-async function handleRequest(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {
+export async function handleRequest(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost')
   let pathName = url.pathname
   setCorsHeaders(request, response)
@@ -108,8 +109,8 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
     return
   }
   try {
-    if (request.method === 'GET' && (pathName === '/health' || pathName === '/keepalive')) {
-      handleKeepAlive(response, app)
+    if ((request.method === 'GET' || request.method === 'HEAD') && (pathName === '/health' || pathName === '/keepalive')) {
+      handleKeepAlive(response, app, request.method)
       return
     }
     if (app.mode !== 'worker' && pathName.startsWith('/api/')) {
@@ -791,15 +792,21 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   response.end(payload)
 }
 
-function handleKeepAlive(response: ServerResponse, app: AppContext): void {
+function handleKeepAlive(response: ServerResponse, app: AppContext, method: string): void {
   // Public ping for UptimeRobot / Render free keep-awake. Never mutates auth cookies or TDLib logins.
   const pulse = app.mode === 'worker' || app.mode === 'all' ? app.sessions.heartbeat() : { live: 0, ready: 0 }
-  sendJson(response, 200, {
+  const payload = JSON.stringify({
     ok: true,
     mode: app.mode,
     liveSessions: pulse.live,
     readySessions: pulse.ready,
   })
+  response.writeHead(200, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(payload),
+  })
+  // HEAD must carry the same status and headers as GET, but no body.
+  response.end(method === 'HEAD' ? undefined : payload)
 }
 
 function readServiceMode(): ServiceMode {
@@ -808,10 +815,12 @@ function readServiceMode(): ServiceMode {
   return 'all'
 }
 
-main().catch((error: unknown) => {
-  const safe = error instanceof AppError
-    ? error
-    : new AppError('API_FAILED', 'The request could not be completed.')
-  process.stderr.write(`${JSON.stringify({ ok: false, code: safe.code, message: safe.message })}\n`)
-  process.exitCode = 1
-})
+if (import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? '')).href) {
+  main().catch((error: unknown) => {
+    const safe = error instanceof AppError
+      ? error
+      : new AppError('API_FAILED', 'The request could not be completed.')
+    process.stderr.write(`${JSON.stringify({ ok: false, code: safe.code, message: safe.message })}\n`)
+    process.exitCode = 1
+  })
+}
