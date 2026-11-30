@@ -2,9 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
-import { AndroidAppLink } from '@/components/android-app-link'
 import { Logo } from '@/components/logo'
-import { ANDROID_APP_NOTE } from '@/lib/android-app'
 import type { AuthStatus } from '@/lib/drive-api'
 
 export function LoginForm({ initial }: { initial: AuthStatus }) {
@@ -235,13 +233,6 @@ export function LoginForm({ initial }: { initial: AuthStatus }) {
           </p>
         ) : null}
       </form>
-
-      <div className="clay flex flex-col gap-2 px-4 py-4 sm:px-6">
-        <AndroidAppLink className="clay-pill flex w-fit items-center gap-2 bg-[var(--mint)] px-4 py-2.5 text-sm font-medium text-[var(--ink)]">
-          Download the Android app
-        </AndroidAppLink>
-        <p className="font-[family-name:var(--font-mono)] text-[11px] text-[var(--muted)]">{ANDROID_APP_NOTE}</p>
-      </div>
     </section>
   )
 }

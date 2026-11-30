@@ -7,6 +7,7 @@ import {
   LandingChoreography,
   WorksInteractiveSection,
 } from '@/components/LandingShowcase'
+import { AndroidIcon } from '@/components/android-app-link'
 import { PointerHighlight } from '@/components/ui/pointer-highlight'
 import { Logo } from '@/components/logo'
 import { getAuthStatus } from '@/lib/drive-api'
@@ -59,6 +60,12 @@ export default async function LandingPage() {
               >
                 Developer
               </Link>
+              <Link
+                href="/download"
+                className="rounded-full px-3.5 py-1.5 font-[family-name:var(--font-mono)] text-xs text-[var(--muted)] transition-colors hover:bg-[var(--field)] hover:text-[var(--ink)]"
+              >
+                Download app
+              </Link>
             </nav>
 
             <Link
@@ -99,6 +106,12 @@ export default async function LandingPage() {
             >
               Developer
             </Link>
+            <Link
+              href="/download"
+              className="rounded-full px-1.5 py-1 font-[family-name:var(--font-mono)] text-[9.5px] whitespace-nowrap text-[var(--muted)] transition-colors hover:bg-[var(--field)] hover:text-[var(--ink)] sm:px-3 sm:text-[11px]"
+            >
+              App
+            </Link>
           </nav>
         </div>
       </header>
@@ -136,7 +149,7 @@ export default async function LandingPage() {
               Turn scattered messages into an organized file library—ready to find, preview, and download whenever you need.
             </p>
 
-            <div data-hero-reveal="" className="mt-5 sm:mt-8">
+            <div data-hero-reveal="" className="mt-5 flex flex-wrap items-center justify-center gap-3 sm:mt-8 md:justify-start">
               <Link
                 href="/login"
                 data-magnetic=""
@@ -144,6 +157,13 @@ export default async function LandingPage() {
               >
                 <span>Register / Login</span>
                 <span aria-hidden="true">→</span>
+              </Link>
+              <Link
+                href="/download"
+                className="clay-press inline-flex items-center gap-2 rounded-full bg-[var(--mint)] px-5 py-2.5 font-[family-name:var(--font-display)] text-base font-medium sm:px-6 sm:py-3.5 sm:text-lg"
+              >
+                <AndroidIcon className="h-5 w-5" />
+                <span>Download app</span>
               </Link>
             </div>
           </div>

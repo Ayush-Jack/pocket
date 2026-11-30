@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import gsap from 'gsap'
-import { AndroidAppLink } from '@/components/android-app-link'
+import { AndroidIcon } from '@/components/android-app-link'
 import { KeyboardShortcuts } from '@/components/keyboard-shortcuts'
 import { Logo } from '@/components/logo'
 import { reducedMotion } from '@/components/smooth-scroll'
@@ -85,9 +85,14 @@ export function Sidebar() {
         ))}
         <div className="flex flex-col gap-2 pt-2 lg:mt-auto lg:pt-4">
           <KeyboardShortcuts />
-          <AndroidAppLink className="clay-pill flex w-full items-center gap-2 bg-[var(--mint)] px-4 py-3 text-sm">
+          <Link
+            href="/download"
+            className="clay-pill flex w-full items-center gap-2 bg-[var(--mint)] px-4 py-3 text-sm"
+            onClick={() => setOpen(false)}
+          >
+            <AndroidIcon />
             Android app
-          </AndroidAppLink>
+          </Link>
           {bottomLinks.map((link) => (
             <Link
               key={link.href}
