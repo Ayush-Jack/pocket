@@ -535,8 +535,8 @@ async function handleMe(response: ServerResponse, app: AppContext, service: Stor
 async function handleList(response: ServerResponse, app: AppContext, service: StorageService, sessionId: string): Promise<void> {
   const account = await ensureAccount(app, service, sessionId)
   try {
-    const savedDocs = await service.listFiles()
-    const mapped = savedDocs
+    const scan = await service.listFiles()
+    const mapped = scan.files
       .map((doc) => {
         try {
           const cleanName = sanitizeFileName(doc.name)
@@ -550,9 +550,11 @@ async function handleList(response: ServerResponse, app: AppContext, service: St
         }
       })
       .filter((doc): doc is NonNullable<typeof doc> => doc !== null)
-    await syncSavedMessagesFiles(app.prisma, account.userId, account.folderId, mapped)
-  } catch {
-    // If Telegram history sync fails transiently, still return stored metadata.
+    await syncSavedMessagesFiles(app.prisma, account.userId, account.folderId, mapped, { complete: scan.complete })
+  } catch (error) {
+    // If Telegram history sync fails transiently, change nothing and still return stored metadata.
+    const code = error instanceof AppError ? error.code : 'SYNC_FAILED'
+    process.stdout.write(`${JSON.stringify({ ok: false, operation: 'files.sync', code })}\n`)
   }
   const files = await listFiles(app.prisma, account.userId)
   if (app.thumbnailCache.queueEnabled()) {

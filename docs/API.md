@@ -175,8 +175,8 @@ ready — applies to every route below.
 
 ### 4.5 Files (worker)
 **`GET /api/files`** → `200 { ok:true, files: PublicFile[] }`
-- First reconciles with the latest ≤ 400 Saved Messages (see ARCHITECTURE §5.5); sync failures
-  are swallowed and stored metadata is returned. Queues image thumbnails (if Redis enabled).
+- First reconciles with Saved Messages (full or quick scan, see ARCHITECTURE §5.5); a failed
+  scan changes nothing, is logged, and stored metadata is returned. Queues image thumbnails (if Redis enabled).
 
 **`POST /api/files`** — raw bytes body.
 | Header | Required | Notes |

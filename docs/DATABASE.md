@@ -280,11 +280,11 @@ enabled on every table first. (Decision D-DB4.)
 
 ## 11. Known data issues
 
-1. **Sync can mark live files as deleted.** `listFiles` reads only the latest 8 × 50 Saved
-   Messages; rows whose message is older than that window are marked `DELETED` by
-   `syncSavedMessagesFiles`. If the first history request fails, the list is empty and every
-   active row would be marked `DELETED`. Deleted rows are never re-imported (their message ids
-   are skipped). Telegram data is not affected — only the drive view.
+1. **Fixed (bugfix/sync-window):** sync used to mark files outside the newest 400 messages, or
+   all files after a failed history request, as `DELETED`, and never re-imported them. Now rows
+   are marked `DELETED` only after a complete scan, failed pages abort the reconcile, and rows
+   whose message reappears are restored. Rows already wrongly deleted in production are restored
+   automatically by the next sync that sees their message (see the PR for a one-off repair).
 2. `DownloadJob` and `SyncState` are unused; `UploadJob` only records finished uploads.
 3. `FileStatus` values `PENDING/UPLOADING/FAILED/DELETING` are never written.
 4. Root folder uniqueness is not DB-enforced (see §5).
