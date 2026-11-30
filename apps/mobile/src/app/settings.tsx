@@ -51,7 +51,8 @@ export default function Settings() {
         </Card>
       )}
       <PillButton label={pending ? 'Signing out…' : 'Log out'} tint={colors.peach} disabled={pending} busy={pending} onPress={() => void logOut()} />
-      <PillButton label="Back to Pocket" tint={colors.accent} onPress={() => router.replace('/drive')} style={styles.fit} />
+      <PillButton label="Developer" tint={colors.lilac} onPress={() => router.push('/developer')} style={styles.fit} />
+      <PillButton label="Back to Pocket" tint={colors.accent} onPress={() => (router.canGoBack() ? router.back() : router.replace('/photos'))} style={styles.fit} />
     </Screen>
   )
 }

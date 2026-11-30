@@ -1,0 +1,82 @@
+import { MaterialIcons } from '@expo/vector-icons'
+import { Image } from 'expo-image'
+import { router } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { NAV_CLEARANCE, TabTitle } from '../../components/headers'
+import type { PocketClient } from '../../lib/api'
+import { itemCount, visibleFiles, type DriveFile, type DriveView } from '../../lib/files'
+import { tap } from '../../lib/haptics'
+import { useVideoThumbnail } from '../../lib/video-thumbnail'
+import { usePocket } from '../../state/pocket'
+import { colors, fonts } from '../../theme'
+
+const collections: { view: DriveView; label: string; icon: keyof typeof MaterialIcons.glyphMap; tint: string }[] = [
+  { view: 'photos', label: 'Photos', icon: 'photo', tint: colors.lilac },
+  { view: 'videos', label: 'Videos', icon: 'videocam', tint: colors.mint },
+  { view: 'documents', label: 'Documents', icon: 'description', tint: colors.peach },
+  { view: 'all', label: 'All files', icon: 'folder', tint: colors.accent },
+]
+
+/** Photos, Videos, Documents and All files, each with a cover from its newest item. */
+export default function Collections() {
+  const insets = useSafeAreaInsets()
+  const { client, drive } = usePocket()
+  const files = drive?.files ?? []
+
+  return (
+    <View style={styles.root}>
+      <StatusBar style="dark" />
+      <ScrollView contentContainerStyle={{ paddingBottom: NAV_CLEARANCE + insets.bottom }}>
+        <TabTitle title="Collections" />
+        <View style={styles.grid}>
+          {collections.map((item) => {
+            const list = visibleFiles(files, item.view)
+            const cover = list.find((file) => file.mimeType.startsWith('image/') || file.mimeType.startsWith('video/'))
+            return (
+              <Pressable
+                key={item.view}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.label}, ${itemCount(list.length)}`}
+                onPress={() => {
+                  tap()
+                  router.push({ pathname: '/collection/[view]', params: { view: item.view } })
+                }}
+                style={({ pressed }) => [styles.cell, pressed && styles.pressed]}
+              >
+                <View style={[styles.cover, { backgroundColor: item.tint }]}>
+                  {client && cover && item.view !== 'documents' ? (
+                    <Cover file={cover} client={client} />
+                  ) : (
+                    <MaterialIcons name={item.icon} size={40} color={colors.ink} />
+                  )}
+                </View>
+                <Text style={styles.label}>{item.label}</Text>
+                <Text style={styles.count}>{drive ? itemCount(list.length) : '…'}</Text>
+              </Pressable>
+            )
+          })}
+        </View>
+      </ScrollView>
+    </View>
+  )
+}
+
+function Cover({ file, client }: { file: DriveFile; client: PocketClient }) {
+  const video = file.mimeType.startsWith('video/')
+  const preview = useVideoThumbnail(client, file.id, video)
+  const source = video ? preview?.thumbnail : { uri: client.fileUrl(file.id, 'preview'), headers: client.authHeaders() }
+  if (!source) return <MaterialIcons name="videocam" size={40} color={colors.ink} />
+  return <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={150} />
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.clay },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12, rowGap: 18 },
+  cell: { width: '50%', paddingHorizontal: 6 },
+  pressed: { opacity: 0.75 },
+  cover: { aspectRatio: 1, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  label: { fontFamily: fonts.bodyStrong, fontSize: 15, color: colors.ink, marginTop: 8 },
+  count: { fontFamily: fonts.mono, fontSize: 11, color: colors.muted, marginTop: 2 },
+})

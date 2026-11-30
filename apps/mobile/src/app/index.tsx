@@ -9,13 +9,13 @@ import { colors, text } from '../theme'
 /** Decides where to start: the drive when this device is signed in, else sign-in. */
 export default function Index() {
   const { client, configError } = usePocket()
-  const [target, setTarget] = useState<'/drive' | '/login' | null>(null)
+  const [target, setTarget] = useState<'/photos' | '/login' | null>(null)
 
   useEffect(() => {
     if (!client) return
     let cancelled = false
     void client.authStatus().then((status) => {
-      if (!cancelled) setTarget(status.ready ? '/drive' : '/login')
+      if (!cancelled) setTarget(status.ready ? '/photos' : '/login')
     })
     return () => {
       cancelled = true

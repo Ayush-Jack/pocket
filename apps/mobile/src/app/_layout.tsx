@@ -10,6 +10,7 @@ import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { PocketProvider } from '../state/pocket'
 import { colors } from '../theme'
@@ -34,13 +35,15 @@ export default function RootLayout() {
   if (!loaded && !error) return null
 
   return (
-    <SafeAreaProvider>
-      <PocketProvider>
-        <StatusBar style="dark" />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.field } }}>
-          <Stack.Screen name="file/[id]" options={{ presentation: 'modal' }} />
-        </Stack>
-      </PocketProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <PocketProvider>
+          <StatusBar style="dark" />
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.clay } }}>
+            <Stack.Screen name="viewer" options={{ animation: 'fade', presentation: 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />
+          </Stack>
+        </PocketProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   )
 }
