@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google'
 import { SmoothScroll } from '@/components/smooth-scroll'
+import { THEME_SCRIPT } from '@/lib/theme'
 import './globals.css'
 
 const display = Fraunces({
@@ -29,7 +30,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // The theme script sets data-theme before React hydrates, so the attribute differs from the server HTML.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className={`${display.variable} ${body.variable} ${mono.variable} min-h-screen antialiased`}>
         <SmoothScroll>{children}</SmoothScroll>
       </body>

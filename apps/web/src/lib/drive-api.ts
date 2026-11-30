@@ -414,3 +414,51 @@ export function deleteDriveFolder(id: string) {
 export function moveDriveFiles(fileIds: string[], folderId: string | null) {
   return folderCall('/api/files/move', 'POST', { fileIds, folderId }, 'The files were not moved.')
 }
+
+export interface Profile {
+  name: string
+  displayName: string | null
+  telegramName: string
+  initials: string
+  avatar: 'initials' | 'emoji' | 'image'
+  avatarEmoji: string | null
+  avatarVersion: string
+}
+
+async function profileCall(pathname: string, init: RequestInit | undefined, fallback: string): Promise<DriveResult<Profile>> {
+  const result = await readJson<{ ok?: boolean; profile?: Profile; message?: string }>(pathname, init)
+  if (!result.ok || !result.data?.ok || !result.data.profile) {
+    return { ok: false, message: result.data?.message ?? result.message ?? fallback }
+  }
+  return { ok: true, data: result.data.profile }
+}
+
+export function getProfile() {
+  return profileCall('/api/profile', undefined, 'Your profile could not be loaded.')
+}
+
+/** displayName null resets to the Telegram name; avatarEmoji replaces any photo. */
+export function updateProfile(changes: { displayName?: string | null; avatarEmoji?: string | null }) {
+  return profileCall(
+    '/api/profile',
+    { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(changes) },
+    'Your profile was not saved.',
+  )
+}
+
+/** The API crops and shrinks the photo to a 256×256 JPEG. */
+export function uploadProfilePhoto(bytes: ArrayBuffer, contentType: string) {
+  return profileCall(
+    '/api/profile/avatar',
+    { method: 'PUT', headers: { 'content-type': contentType }, body: bytes },
+    'The photo was not saved.',
+  )
+}
+
+export function clearProfileAvatar() {
+  return profileCall('/api/profile/avatar', { method: 'DELETE' }, 'The avatar was not reset.')
+}
+
+export function profilePhoto(): Promise<Response> {
+  return api('/api/profile/avatar')
+}

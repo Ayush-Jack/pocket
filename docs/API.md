@@ -247,11 +247,14 @@ All use the `pocket_session` cookie; the server calls the API with the server se
 | `GET /files/:id/download` | Download (no Range forwarding) | Binary with upstream `content-type`/`content-disposition` |
 | `GET /files` | **Legacy** JSON for the pre-token mobile build | `{ ok, account, files }` or `{ ok:false, message }` (always 200) |
 | `DELETE /files/:id` | **Legacy** JSON delete | `{ ok, message }` (always 200) |
+| `GET /profile/avatar` | The signed-in user's profile photo (pages add `?v=<avatarVersion>`) | JPEG (`private, max-age=86400`); `404` when there is no photo |
 
 Server actions (`apps/web/src/app/actions.ts`, called from React, not HTTP-stable):
 `deleteAction(formData{id})`, `createFolderAction(name)`, `renameFolderAction(id,name)`,
 `deleteFolderAction(id)`, `moveFilesAction(fileIds, folderId|null)` → `{ ok, message, … }` and
-`revalidatePath`.
+`revalidatePath`. Profile: `saveProfileNameAction(name|null)`, `setProfileEmojiAction(emoji)`,
+`uploadProfilePhotoAction(formData{photo})` (JPEG/PNG/WebP/GIF ≤ 5 MB, checked before the API call),
+`resetProfileAvatarAction()` → `{ ok, message, profile? }`.
 
 ## 6. Error codes
 

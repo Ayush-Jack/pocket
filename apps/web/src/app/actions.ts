@@ -1,7 +1,17 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { createDriveFolder, deleteDriveFile, deleteDriveFolder, moveDriveFiles, renameDriveFolder } from '@/lib/drive-api'
+import {
+  clearProfileAvatar,
+  createDriveFolder,
+  deleteDriveFile,
+  deleteDriveFolder,
+  moveDriveFiles,
+  renameDriveFolder,
+  updateProfile,
+  uploadProfilePhoto,
+  type Profile,
+} from '@/lib/drive-api'
 
 export async function deleteAction(formData: FormData): Promise<{ ok: boolean; message: string }> {
   const id = formData.get('id')
@@ -44,4 +54,38 @@ export async function moveFilesAction(fileIds: string[], folderId: string | null
   if (!result.ok) return { ok: false, message: result.message ?? 'The files were not moved.' }
   revalidatePath('/drive')
   return { ok: true, message: 'Moved.' }
+}
+
+type ProfileActionResult = { ok: boolean; message: string; profile?: Profile }
+
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024
+
+function profileResult(result: { ok: boolean; data?: Profile; message?: string }, done: string, failed: string): ProfileActionResult {
+  if (!result.ok || !result.data) return { ok: false, message: result.message ?? failed }
+  // The sidebar shows the avatar, so refresh every page under the app layout.
+  revalidatePath('/', 'layout')
+  return { ok: true, message: done, profile: result.data }
+}
+
+export async function saveProfileNameAction(name: string | null): Promise<ProfileActionResult> {
+  const result = await updateProfile({ displayName: name })
+  return profileResult(result, name ? 'Name saved.' : 'Using your Telegram name.', 'Your name was not saved.')
+}
+
+export async function setProfileEmojiAction(emoji: string): Promise<ProfileActionResult> {
+  return profileResult(await updateProfile({ avatarEmoji: emoji }), 'Avatar updated.', 'The emoji was not saved.')
+}
+
+export async function uploadProfilePhotoAction(formData: FormData): Promise<ProfileActionResult> {
+  const photo = formData.get('photo')
+  if (!(photo instanceof File) || photo.size === 0) return { ok: false, message: 'Choose a photo.' }
+  if (!PHOTO_TYPES.includes(photo.type)) return { ok: false, message: 'Use a JPEG, PNG, WebP or GIF photo.' }
+  if (photo.size > MAX_PHOTO_BYTES) return { ok: false, message: 'Use a photo under 5 MB.' }
+  const result = await uploadProfilePhoto(await photo.arrayBuffer(), photo.type)
+  return profileResult(result, 'Photo updated.', 'The photo was not saved.')
+}
+
+export async function resetProfileAvatarAction(): Promise<ProfileActionResult> {
+  return profileResult(await clearProfileAvatar(), 'Back to your initials.', 'The avatar was not reset.')
 }

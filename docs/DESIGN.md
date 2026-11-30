@@ -15,8 +15,9 @@ input areas, pastel tints for categories, a serif display face for titles and a 
 for small labels and metadata.
 
 Principles:
-1. **Calm and personal.** One accent family (pastels on a cool grey field), no harsh colours,
-   no dark mode (light UI only on both platforms; `userInterfaceStyle: "light"` in `app.json`).
+1. **Calm and personal.** One accent family (pastels on a cool grey field), no harsh colours.
+   Light is the default; an optional **dark clay** theme (Settings → Appearance: Light / Dark /
+   System) keeps the same shapes with deep blue-grey surfaces and muted pastels (§2.1).
 2. **Same brand on web and app.** Mobile tokens are literal copies of web tokens; component
    names map 1:1 (`.clay` ↔ `clay.card`, `.clay-pill` ↔ `clay.pill`, `.clay-press` ↔
    `clay.press`, `.clay-well-sm` ↔ `clay.well`).
@@ -48,6 +49,36 @@ Principles:
 
 Rules: text on clay/field uses `ink` or `muted` only. Pastels are backgrounds, never text.
 Error/warning copy uses `ink` text on a `peach` chip/notice, not red text.
+
+### 2.1 Dark theme
+
+Same token names, different values. Web: `:root[data-theme="dark"]:has(.pocket-app)` in
+`globals.css` (only the signed-in app, i.e. Drive and Settings, switches; landing, login,
+download and developer pages keep their light artwork). Mobile: `darkColors` in
+`apps/mobile/src/theme.ts`. Keep both identical.
+
+| Token | Dark value |
+|---|---|
+| `ink` | `#e3e9f2` |
+| `muted` | `#9aa8ba` |
+| `field` | `#161b24` |
+| `clay` | `#1f2632` |
+| `accent` | `#2f3a5c` |
+| `lilac` | `#352f4f` |
+| `mint` | `#213a33` |
+| `peach` | `#45302a` |
+| `well` | `#1a2029` |
+| `shadow-dark` | `rgba(5,8,13,0.62)` |
+| `shadow-light` (top-left highlight) | `rgba(56,68,88,0.32)` |
+| Inner highlight (`--highlight`) | `rgba(255,255,255,0.05)` (light: `rgba(255,255,255,0.85)`) |
+| Focus ring (`--focus`) | `#9fb0ea` |
+
+Web behaviour: the preference lives in `localStorage["pocket-theme"]` (absent = System). An
+inline script in `<head>` (`lib/theme.ts`) sets `data-theme` before first paint, so there is no
+light flash, and follows the OS while on System. Switching adds `.theme-fade` for ~0.5 s so colours
+cross-fade (skipped under `prefers-reduced-motion`). New web styles must use the CSS variables
+(`--clay`, `--well`, `--highlight`, `--press-dark`, `--press-light`, `--focus`) rather than raw
+light colours so they work in both themes.
 
 ## 3. Typography
 
@@ -82,6 +113,11 @@ Web fonts load with `next/font` (self-hosted, no layout shift); mobile with
 | `drive-folders.tsx` | Folder list + create / rename / delete (server actions) |
 | `login-form.tsx` | Step-by-step Telegram sign-in with polling |
 | `logout-button.tsx` | Log out (DELETE `/session`) |
+| `settings-nav.tsx` | Settings category pills (Overview, Profile, Appearance, Account & storage, About); sections listed in `lib/settings-sections.ts` |
+| `profile-avatar.tsx` | Avatar circle: photo (`/profile/avatar?v=…`), emoji, or initials on `accent` |
+| `profile-editor.tsx` | Display name form, photo upload, "Use initials", emoji grid + any-emoji field (server actions) |
+| `sidebar-profile.tsx` | Avatar link in the sidebar header → `/settings/profile` (streamed with Suspense) |
+| `theme-picker.tsx` | Light / Dark / System radio cards |
 | `keyboard-shortcuts.tsx` | Global shortcuts + `?` help dialog |
 | `android-app-link.tsx` | APK link (uses `NEXT_PUBLIC_ANDROID_APK_URL` override) |
 | `LandingShowcase.tsx`, `pointer-highlight*.tsx`, `ui/pointer-highlight.tsx`, `developer-showcase.tsx` | Landing/marketing visuals (gsap, motion, three) |
@@ -188,7 +224,11 @@ landscape media via contain-fit.
   steps, note that updates arrive over the air, "Android 7+".
 - **Drive `/drive`:** sidebar + content: header (title, view, counts), upload area, folder bar
   (when in a folder: rename / delete), grid of media tiles + document cards; viewer modal.
-- **Settings `/settings`:** sidebar + clay card with Telegram user id, root folder, Log out.
+- **Settings `/settings`:** sidebar + "Settings" title + category pills. Overview: profile card
+  (avatar, name → Profile) and a list of categories. Sub-pages: `/settings/profile` (avatar
+  preview, display name, photo / emoji / initials), `/settings/appearance` (theme cards),
+  `/settings/account` (Telegram user id, folder, Log out), `/settings/about`. Developer links to
+  `/developer`.
 - **Developer `/developer`:** credits page.
 - **Mobile Photos:** brand header (upload + account buttons), day-grouped timeline grid.
 - **Mobile Collections:** 2×2 covers (Photos, Videos, Documents, All files) + Folders list +
