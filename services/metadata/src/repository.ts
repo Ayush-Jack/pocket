@@ -422,3 +422,144 @@ function toStoredDevice(device: StoredDevice & { tokenHash: string }): StoredDev
     revokedAt: device.revokedAt,
   }
 }
+
+export interface StoredFolder {
+  id: string
+  name: string
+  fileCount: number
+  createdAt: Date
+  updatedAt: Date
+}
+
+/** Thrown when a folder name is already taken under the same parent (unique index race). */
+export class FolderExistsError extends Error {
+  readonly code = 'FOLDER_EXISTS'
+}
+
+const activeFiles = { status: { not: 'DELETED' as const } }
+
+function toStoredFolder(folder: {
+  id: string
+  name: string
+  createdAt: Date
+  updatedAt: Date
+  _count: { files: number }
+}): StoredFolder {
+  return {
+    id: folder.id,
+    name: folder.name,
+    fileCount: folder._count.files,
+    createdAt: folder.createdAt,
+    updatedAt: folder.updatedAt,
+  }
+}
+
+const folderSelect = {
+  id: true,
+  name: true,
+  createdAt: true,
+  updatedAt: true,
+  _count: { select: { files: { where: activeFiles } } },
+} as const
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002'
+}
+
+export async function listUserFolders(prisma: PrismaClient, userId: string, rootId: string): Promise<StoredFolder[]> {
+  const folders = await prisma.folder.findMany({
+    where: { userId, parentId: rootId },
+    orderBy: { name: 'asc' },
+    select: folderSelect,
+  })
+  return folders.map(toStoredFolder)
+}
+
+export async function findUserFolderByName(
+  prisma: PrismaClient,
+  userId: string,
+  rootId: string,
+  name: string,
+): Promise<{ id: string } | null> {
+  return prisma.folder.findFirst({
+    where: { userId, parentId: rootId, name: { equals: name, mode: 'insensitive' } },
+    select: { id: true },
+  })
+}
+
+export async function createUserFolder(
+  prisma: PrismaClient,
+  userId: string,
+  rootId: string,
+  name: string,
+): Promise<StoredFolder> {
+  try {
+    return toStoredFolder(await prisma.folder.create({ data: { userId, parentId: rootId, name }, select: folderSelect }))
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new FolderExistsError('A folder with that name already exists.')
+    throw error
+  }
+}
+
+export async function renameUserFolder(
+  prisma: PrismaClient,
+  userId: string,
+  rootId: string,
+  id: string,
+  name: string,
+): Promise<StoredFolder | null> {
+  try {
+    const { count } = await prisma.folder.updateMany({ where: { id, userId, parentId: rootId }, data: { name } })
+    if (count === 0) return null
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new FolderExistsError('A folder with that name already exists.')
+    throw error
+  }
+  const folder = await prisma.folder.findFirst({ where: { id, userId }, select: folderSelect })
+  return folder ? toStoredFolder(folder) : null
+}
+
+/** Moves every file in the folder back to the root, then deletes the folder. Telegram is untouched. */
+export async function deleteUserFolder(
+  prisma: PrismaClient,
+  userId: string,
+  rootId: string,
+  id: string,
+): Promise<{ movedFiles: number } | null> {
+  return prisma.$transaction(async (tx) => {
+    const folder = await tx.folder.findFirst({ where: { id, userId, parentId: rootId }, select: { id: true } })
+    if (!folder) return null
+    const moved = await tx.file.updateMany({ where: { userId, folderId: id }, data: { folderId: rootId } })
+    await tx.folder.delete({ where: { id } })
+    return { movedFiles: moved.count }
+  })
+}
+
+/** True for the user's root folder or one of their folders directly under it. */
+export async function userOwnsFolder(prisma: PrismaClient, userId: string, rootId: string, folderId: string): Promise<boolean> {
+  if (folderId === rootId) {
+    return (await prisma.folder.count({ where: { id: rootId, userId } })) === 1
+  }
+  return (await prisma.folder.count({ where: { id: folderId, userId, parentId: rootId } })) === 1
+}
+
+export async function moveUserFiles(
+  prisma: PrismaClient,
+  userId: string,
+  fileIds: string[],
+  folderId: string,
+): Promise<number> {
+  const { count } = await prisma.file.updateMany({
+    where: { id: { in: fileIds }, userId, ...activeFiles },
+    data: { folderId },
+  })
+  return count
+}
+
+export async function listFolderFiles(prisma: PrismaClient, userId: string, folderId: string): Promise<PublicFile[]> {
+  const files = await prisma.file.findMany({
+    where: { userId, folderId, ...activeFiles },
+    orderBy: { createdAt: 'desc' },
+  })
+  return files.map(toPublicFile)
+}

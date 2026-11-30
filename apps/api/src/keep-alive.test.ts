@@ -14,6 +14,7 @@ function testApp(mode: AppContext['mode']): AppContext {
     mode,
     authWorkerUrl: '',
     devices: {} as AppContext['devices'],
+    folders: {} as AppContext['folders'],
   }
 }
 
