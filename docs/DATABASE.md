@@ -247,10 +247,14 @@ Query patterns **without** a dedicated index (fine at current scale, revisit whe
 
 ## 8. Row-level security (RLS)
 
-Not used. Supabase is used as plain Postgres through a server-side `DATABASE_URL`; no client
-ever connects with the Supabase anon key, so RLS policies are not required for the current
-architecture. **If** a Supabase client (anon key) is ever added to web/mobile, RLS must be
-enabled on every table first. (Decision D-DB4.)
+Enabled on all public application tables (`User`, `TelegramSession`, `Folder`, `File`,
+`UploadJob`, `DownloadJob`, `SyncState`, `Device`, `_prisma_migrations`), with no `FORCE`
+and no policies. The API and worker connect as the table owner, which bypasses RLS unless
+`FORCE ROW LEVEL SECURITY` is set, so backend access is unchanged. The Supabase `anon` and
+`authenticated` roles (Data API) are denied by default. Migration:
+`20261130114800_enable_rls`. `ALTER TABLE ... ENABLE` is idempotent, so a later
+`prisma migrate deploy` is harmless. Policies would still be required if a client-side
+Supabase key were ever added to web/mobile.
 
 ## 9. Sensitive data
 
@@ -268,7 +272,7 @@ enabled on every table first. (Decision D-DB4.)
 - Migrations: `prisma/migrations/<UTC timestamp>_<snake_name>/migration.sql`, created with
   `npx prisma migrate dev --name <name>` **against a local/dev database only**.
 - History: `20261009045000_init` → `20261129131000_add_thumbnail_fields` →
-  `20261130040000_add_devices` → `20261130093000_add_file_folder_index`.
+  `20261130040000_add_devices` → `20261130093000_add_file_folder_index` → `20261130114800_enable_rls`.
 - Applied automatically on API start (`npm run start:api` = `prisma migrate deploy && …`) and
   manually with `npm run db:migrate`.
 - Rules: **additive and backward compatible** (gateway on `main` and worker on `development` can
@@ -310,6 +314,6 @@ enabled on every table first. (Decision D-DB4.)
 | D-DB1 | Fix the sync window / empty-list risk (§11.1): paginate full history, or never mark deleted unless a message id is explicitly gone |
 | D-DB2 | Drop `DownloadJob`/`SyncState` or keep them for the change-feed roadmap |
 | D-DB3 | Add `Device.userId` (nullable, set at sign-in) to enable a devices list/revoke |
-| D-DB4 | Enable RLS only if a client-side Supabase key is ever introduced |
+| D-DB4 | Done: RLS enabled without policies (backend owner bypass; Data API denied). Add policies only if a client-side Supabase key is introduced |
 | D-DB5 | Enforce one root folder per user (partial unique index `WHERE parentId IS NULL`) |
 | D-DB6 | Case-insensitive folder uniqueness in the DB (`lower(name)` unique index) |
