@@ -165,6 +165,7 @@ export async function syncSavedMessagesFiles(
   userId: string,
   folderId: string,
   remoteFiles: RemoteSavedFile[],
+  scan: { complete: boolean },
 ): Promise<void> {
   const existing = await prisma.file.findMany({
     where: { userId },
@@ -191,7 +192,8 @@ export async function syncSavedMessagesFiles(
   const liveSignatures = new Set(liveDocs.map((doc) => fileSignature(doc.name, doc.size)))
 
   // 1. Mark DB records as DELETED if they were deleted directly in Telegram Saved Messages,
-  //    and collapse duplicate active rows for the same file.
+  //    and collapse duplicate active rows for the same file. Absence only counts after a
+  //    complete scan: a partial scan never saw older messages, so it can't prove they are gone.
   const keptActiveSignature = new Set<string>()
   const keptActiveMessageId = new Set<string>()
   const idsToDelete: string[] = []
@@ -205,7 +207,7 @@ export async function syncSavedMessagesFiles(
       liveSignatures.has(sig)
 
     if (!existsInTelegram) {
-      idsToDelete.push(row.id)
+      if (scan.complete) idsToDelete.push(row.id)
       continue
     }
 
@@ -234,9 +236,13 @@ export async function syncSavedMessagesFiles(
       .map((row) => row.telegramRemoteId)
       .filter((id): id is string => typeof id === 'string' && id.length > 0),
   )
-  const deletedMessageIds = new Set(
-    existing.filter((row) => row.status === 'DELETED').map((row) => row.telegramMessageId),
-  )
+  // Newest first, so a message id with several deleted rows restores the latest one.
+  const deletedByMessageId = new Map<string, (typeof existing)[number]>()
+  for (const row of existing) {
+    if (row.status === 'DELETED' && !deletedByMessageId.has(row.telegramMessageId)) {
+      deletedByMessageId.set(row.telegramMessageId, row)
+    }
+  }
 
   const seenLiveUnique = new Set<string>()
   for (const doc of [...liveDocs].reverse()) {
@@ -244,8 +250,6 @@ export async function syncSavedMessagesFiles(
     const dedupeKey = doc.uniqueId ? `u:${doc.uniqueId}` : `s:${sig}`
     if (seenLiveUnique.has(dedupeKey)) continue
     seenLiveUnique.add(dedupeKey)
-
-    if (deletedMessageIds.has(doc.messageId)) continue
 
     const matched = byMessageId.get(doc.messageId) ?? bySignature.get(sig)
     if (matched) {
@@ -267,6 +271,27 @@ export async function syncSavedMessagesFiles(
     }
 
     if (doc.remoteId && knownRemoteIds.has(doc.remoteId)) continue
+
+    // The exact message is still in Saved Messages, so the row was marked DELETED by an earlier
+    // sync, not by a Pocket delete (which deletes the Telegram message first, and message ids
+    // are never reused). Restore it, keeping its folder.
+    const wronglyDeleted = deletedByMessageId.get(doc.messageId)
+    if (wronglyDeleted) {
+      await prisma.file.update({
+        where: { id: wronglyDeleted.id },
+        data: {
+          status: 'UPLOADED',
+          name: doc.name,
+          ...(doc.remoteId ? { telegramRemoteId: doc.remoteId } : {}),
+        },
+      })
+      const restored = { ...wronglyDeleted, name: doc.name, status: 'UPLOADED' as const }
+      deletedByMessageId.delete(doc.messageId)
+      byMessageId.set(doc.messageId, restored)
+      bySignature.set(sig, restored)
+      if (doc.remoteId) knownRemoteIds.add(doc.remoteId)
+      continue
+    }
 
     const created = await createUploadedFile(prisma, userId, folderId, {
       name: doc.name,

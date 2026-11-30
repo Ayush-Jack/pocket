@@ -135,7 +135,7 @@ Functional rules:
 | Cost | **Free tools only**: Render free web services, Vercel hobby, Supabase free Postgres, Upstash free Redis (optional), Expo/EAS free tier, GitHub Releases, cron-job.org / UptimeRobot free. |
 | Availability | Best effort. Free Render instances sleep when idle → kept awake by an external pinger every ~5 min. Clients treat cold starts as "starting" and retry idempotent calls. |
 | Durability | Files: as durable as Telegram. Metadata: Supabase Postgres. **Telegram logins are NOT durable**: the worker's disk is ephemeral, so any worker restart/redeploy signs every user out. |
-| Performance | Upload limit 2000 MiB, upload deadline 6 h. Listing syncs ≤ 8 pages × 50 recent Saved Messages per call. App lists are virtualised; video thumbnails generated one at a time on device. |
+| Performance | Upload limit 2000 MiB, upload deadline 6 h. Listing syncs the newest 400 Saved Messages per call, and the whole chat (≤ 20,000 messages / 20 s) at most every 5 min per session. App lists are virtualised; video thumbnails generated one at a time on device. |
 | Compatibility | Web: modern evergreen browsers, responsive from ~360 px. App: Android 7+ (sideloaded APK). iOS code exists but is not distributed. |
 | Accessibility | Visible focus rings, ARIA labels on icon buttons, `prefers-reduced-motion` respected on web, semantic roles on mobile (see DESIGN.md). |
 | Maintainability | TypeScript everywhere, npm workspaces monorepo, unit tests per package, Conventional Commits, small PRs. |
@@ -272,7 +272,7 @@ F1–F17 above, for **web + Android**.
 - **A2** Telegram treats Pocket as a normal client app; usage stays within Telegram API terms.
 - **A3** Users accept re-signing in after a worker redeploy/restart until a persistent disk is bought.
 - **A4** Android sideloading (APK) is acceptable distribution for now.
-- **A5** Listing only the most recent ~400 Saved Messages is enough for current users (see Decisions D3).
+- **A5** Accounts with more than ~20,000 Saved Messages get no deletion detection beyond the scan limit (safe: nothing is marked deleted).
 
 ## 12. Decisions needing Ayush's approval
 
@@ -280,7 +280,7 @@ F1–F17 above, for **web + Android**.
 |---|---|---|
 | D1 | Persistent worker disk (paid) or fixed `TDLIB_ENCRYPTION_KEY` + external session storage, so logins survive redeploys | (a) stay free and accept sign-outs; (b) Render paid disk; (c) other host |
 | D2 | Should Pocket import **every** document already in Saved Messages (current behaviour) or only files uploaded through Pocket (original plan)? | keep / restrict |
-| D3 | Sync window: only the latest 8×50 Saved Messages are read; rows for older files can be marked `DELETED` by the reconcile step when Saved Messages has more than ~400 messages; and if the first history page fails, `listFiles` returns an empty list and the reconcile step would mark every row `DELETED` (rows only, Telegram files are untouched). Rows marked `DELETED` are never re-imported by later syncs (their message ids are skipped) | raise/paginate fully / track by message id only / accept |
+| D3 | ~~Sync window bug~~ — fixed in `bugfix/sync-window` (complete-scan-only deletes, abort on failed page, restore on reappear). Remaining: run the one-off repair? | — |
 | D4 | Non-Latin characters are replaced with `_` by the sanitiser (an all-Hindi name becomes `file.<ext>`) | keep / allow Unicode names |
 | D5 | Add rate limiting to `POST /api/devices` and auth routes | now / later |
 | D6 | Store release (Play Store) vs APK sideload; final package id (`me.ayushsrivastava.pocket` is noted as a placeholder in the mobile README) | — |

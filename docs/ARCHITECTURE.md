@@ -146,8 +146,8 @@ Key modules:
 | `*-cli.ts`, `check-tdlib.ts`, `db-test.ts` | Developer smoke scripts (`npm run tdlib:*`, `db:test`) |
 
 `services/telegram` (`@telegram-drive/telegram`): `TelegramStorageServiceImpl` wraps TDLib —
-auth state machine (`auth-flow.ts`), Saved Messages chat, `listFiles` (≤ 8 × 50 history
-messages), `sendDocumentWithRetry` (FLOOD_WAIT handling, 6 h deadline), download, delete
+auth state machine (`auth-flow.ts`), Saved Messages chat, `listFiles` (paged history scan,
+see §5.5), `sendDocumentWithRetry` (FLOOD_WAIT handling, 6 h deadline), download, delete
 (`deleteMessages` with revoke), thumbnails, `errors.ts` (AppError codes + user messages),
 `logger.ts` (JSON logs with redaction).
 
@@ -200,7 +200,7 @@ sequenceDiagram
   A->>G: GET /api/files (Bearer pkt_…)
   G->>DB: find Device by tokenHash (not revoked), touch lastSeenAt ≤ 5 min
   G->>K: GET /api/files (Bearer SESSION_SECRET, x-pocket-session=device.sessionId)
-  K->>K: listFiles(): getChatHistory ≤ 8×50
+  K->>K: listFiles(): paged getChatHistory (full or quick scan)
   K->>DB: syncSavedMessagesFiles (reconcile), listFiles
   K-->>A: 200 {ok, files}
 ```
@@ -236,12 +236,16 @@ in DB → TDLib `downloadFile` (to the worker's TDLib files dir) → stream with
 Redis meta, else DB). `FILE_NOT_FOUND` from Telegram → row marked `DELETED` → `404`.
 
 ### 5.5 Sync (on every `GET /api/files`)
-Read ≤ 400 latest Saved Messages documents → `syncSavedMessagesFiles`: (1) mark DB rows
-`DELETED` when no live message matches by message id, remote id, or `name::size`; collapse
-duplicates; (2) import live documents not in the DB into the root folder; update renamed/moved
-message ids. Rows already `DELETED` are never re-imported.
-**Known risks:** files older than the 400-message window, or an empty history page after an
-error, cause active rows to be marked `DELETED` (see DATABASE.md §11, PRD D3).
+`listFiles` pages through Saved Messages (`history-scan.ts`): a **full scan** (100 per page,
+≤ 200 pages, ≤ 20 s) at most every 5 min per session, otherwise a **quick scan** of the newest
+400 messages. It returns `{ files, complete }`; `complete` is true only when the scan reached the
+start of the chat. Any failed page throws `SYNC_FAILED`: the reconcile is skipped, a
+`files.sync` error line is logged, and stored metadata is returned.
+`syncSavedMessagesFiles` then: (1) marks rows `DELETED` when no live message matches by message
+id, remote id, or `name::size` — **only after a complete scan**; collapses duplicates; (2) imports
+new documents into the root folder; restores a `DELETED` row (keeping its folder) when its exact
+message id is seen again — safe because a Pocket delete verifies the Telegram message is gone
+first and message ids are never reused.
 
 ## 6. Folder structure
 
@@ -375,7 +379,7 @@ Local dev loads the root `.env` (API via `runtime-config.ts`, web via `loadRootE
 | Built (MVP) | Future (not built) |
 |---|---|
 | Gateway + single worker with ephemeral disk | Persistent disk or external session storage + fixed `TDLIB_ENCRYPTION_KEY` |
-| Sync on list (≤ 400 messages) | Change-feed / incremental sync using `SyncState`, full history pagination |
+| Sync on list (full scan ≤ every 5 min, quick scan otherwise) | Change-feed / incremental sync using `SyncState` |
 | One-request uploads | Chunked/resumable uploads using `UploadJob` progress |
 | No push | Push notifications |
 | Flat folders | Nested folders (schema already has `parentId`) |
