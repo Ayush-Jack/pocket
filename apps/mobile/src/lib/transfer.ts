@@ -5,10 +5,18 @@ import { SIGNED_OUT_MESSAGE, parseUploadResult } from './api'
 import type { DriveFile, PickedFile } from './files'
 
 /** Uploads one picked file as raw bytes straight to the gateway (same body the web sends). */
-export async function uploadPicked(client: PocketClient, picked: PickedFile): Promise<Result<DriveFile>> {
+export async function uploadPicked(
+  client: PocketClient,
+  picked: PickedFile,
+  onProgress?: (bytesSent: number, totalBytes: number) => void,
+): Promise<Result<DriveFile>> {
   const request = client.uploadRequest(picked.name)
   try {
-    const result = await new File(picked.uri).upload(request.url, { headers: request.headers, httpMethod: 'POST' })
+    const result = await new File(picked.uri).upload(request.url, {
+      headers: request.headers,
+      httpMethod: 'POST',
+      onProgress: onProgress ? ({ bytesSent, totalBytes }) => onProgress(bytesSent, totalBytes) : undefined,
+    })
     if (await client.noteResponse(result.status, result.body)) return { ok: false, message: SIGNED_OUT_MESSAGE }
     return parseUploadResult(result.status, result.body)
   } catch {

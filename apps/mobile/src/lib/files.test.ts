@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_UPLOAD_BYTES, fileExt, formatSize, itemCount, splitBySize, toView, visibleFiles, type DriveFile } from './files'
+import { MAX_UPLOAD_BYTES, fileExt, formatSize, itemCount, nextProgress, splitBySize, toView, visibleFiles, type DriveFile } from './files'
 
 function file(id: string, mimeType: string, status = 'UPLOADED'): DriveFile {
   return { id, name: `${id}.bin`, mimeType, size: 10, status, thumbnailStatus: 'NONE', folderId: null }
@@ -55,5 +55,23 @@ describe('2 GB upload limit', () => {
     const { allowed, tooBig } = splitBySize(picked)
     expect(allowed).toEqual([{ size: 1 }, { size: MAX_UPLOAD_BYTES }])
     expect(tooBig).toEqual([{ size: MAX_UPLOAD_BYTES + 1 }])
+  })
+})
+
+describe('nextProgress', () => {
+  it('reports progress only when it moved at least 1%', () => {
+    expect(nextProgress(0, 50, 100)).toBe(0.5)
+    expect(nextProgress(0.5, 50.5, 100)).toBeNull()
+    expect(nextProgress(0.5, 52, 100)).toBe(0.52)
+  })
+
+  it('always reports completion and clamps overshoot', () => {
+    expect(nextProgress(0.995, 100, 100)).toBe(1)
+    expect(nextProgress(0.5, 130, 100)).toBe(1)
+    expect(nextProgress(1, 100, 100)).toBeNull()
+  })
+
+  it('ignores unknown totals', () => {
+    expect(nextProgress(0, 10, 0)).toBeNull()
   })
 })
