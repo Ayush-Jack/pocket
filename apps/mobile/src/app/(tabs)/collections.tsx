@@ -1,7 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons'
 import { Image } from 'expo-image'
 import { router } from 'expo-router'
-import { StatusBar } from 'expo-status-bar'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { NAV_CLEARANCE, TabTitle } from '../../components/headers'
@@ -11,24 +10,27 @@ import { itemCount, visibleFiles, type DriveFile, type DriveView } from '../../l
 import { tap } from '../../lib/haptics'
 import { useVideoThumbnail } from '../../lib/video-thumbnail'
 import { usePocket } from '../../state/pocket'
-import { colors, fonts } from '../../theme'
+import { fonts, type Theme } from '../../theme'
+import { useStyles, useTheme, ThemeStatusBar } from '../../state/theme'
 
-const collections: { view: DriveView; label: string; icon: keyof typeof MaterialIcons.glyphMap; tint: string }[] = [
-  { view: 'photos', label: 'Photos', icon: 'photo', tint: colors.lilac },
-  { view: 'videos', label: 'Videos', icon: 'videocam', tint: colors.mint },
-  { view: 'documents', label: 'Documents', icon: 'description', tint: colors.peach },
-  { view: 'all', label: 'All files', icon: 'folder', tint: colors.accent },
+const collections: { view: DriveView; label: string; icon: keyof typeof MaterialIcons.glyphMap; tint: 'lilac' | 'mint' | 'peach' | 'accent' }[] = [
+  { view: 'photos', label: 'Photos', icon: 'photo', tint: 'lilac' },
+  { view: 'videos', label: 'Videos', icon: 'videocam', tint: 'mint' },
+  { view: 'documents', label: 'Documents', icon: 'description', tint: 'peach' },
+  { view: 'all', label: 'All files', icon: 'folder', tint: 'accent' },
 ]
 
 /** Photos, Videos, Documents and All files, each with a cover from its newest item, then the user's folders. */
 export default function Collections() {
+  const styles = useStyles(makeStyles)
+  const { colors } = useTheme()
   const insets = useSafeAreaInsets()
   const { client, drive, folders } = usePocket()
   const files = drive?.files ?? []
 
   return (
     <View style={styles.root}>
-      <StatusBar style="dark" />
+      <ThemeStatusBar />
       <ScrollView contentContainerStyle={{ paddingBottom: NAV_CLEARANCE + insets.bottom }}>
         <TabTitle title="Collections" />
         <View style={styles.grid}>
@@ -46,7 +48,7 @@ export default function Collections() {
                 }}
                 style={({ pressed }) => [styles.cell, pressed && styles.pressed]}
               >
-                <View style={[styles.cover, { backgroundColor: item.tint }]}>
+                <View style={[styles.cover, { backgroundColor: colors[item.tint] }]}>
                   {client && cover && item.view !== 'documents' ? (
                     <Cover file={cover} client={client} />
                   ) : (
@@ -105,6 +107,7 @@ export default function Collections() {
 }
 
 function Cover({ file, client }: { file: DriveFile; client: PocketClient }) {
+  const { colors } = useTheme()
   const video = file.mimeType.startsWith('video/')
   const preview = useVideoThumbnail(client, file.id, video)
   const source = video ? preview?.thumbnail : { uri: client.fileUrl(file.id, 'preview'), headers: client.authHeaders() }
@@ -112,20 +115,21 @@ function Cover({ file, client }: { file: DriveFile; client: PocketClient }) {
   return <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={150} />
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.clay },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12, rowGap: 18 },
-  cell: { width: '50%', paddingHorizontal: 6 },
-  pressed: { opacity: 0.75 },
-  cover: { aspectRatio: 1, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  label: { fontFamily: fonts.bodyStrong, fontSize: 15, color: colors.ink, marginTop: 8 },
-  count: { fontFamily: fonts.mono, fontSize: 11, color: colors.muted, marginTop: 2 },
-  folderHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 26, paddingBottom: 6 },
-  folderTitle: { fontFamily: fonts.display, fontSize: 20, color: colors.ink },
-  newFolder: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: colors.accent },
-  newFolderText: { fontFamily: fonts.bodyStrong, fontSize: 13, color: colors.ink },
-  folderEmpty: { fontFamily: fonts.body, fontSize: 13, color: colors.muted, paddingHorizontal: 18 },
-  folderRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 8 },
-  folderIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  folderText: { flex: 1, minWidth: 0 },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.clay },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12, rowGap: 18 },
+    cell: { width: '50%', paddingHorizontal: 6 },
+    pressed: { opacity: 0.75 },
+    cover: { aspectRatio: 1, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+    label: { fontFamily: fonts.bodyStrong, fontSize: 15, color: colors.ink, marginTop: 8 },
+    count: { fontFamily: fonts.mono, fontSize: 11, color: colors.muted, marginTop: 2 },
+    folderHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 26, paddingBottom: 6 },
+    folderTitle: { fontFamily: fonts.display, fontSize: 20, color: colors.ink },
+    newFolder: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: colors.accent },
+    newFolderText: { fontFamily: fonts.bodyStrong, fontSize: 13, color: colors.ink },
+    folderEmpty: { fontFamily: fonts.body, fontSize: 13, color: colors.muted, paddingHorizontal: 18 },
+    folderRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 8 },
+    folderIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+    folderText: { flex: 1, minWidth: 0 },
+  })

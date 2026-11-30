@@ -20,7 +20,8 @@ import { fileExt, formatSize, nextProgress, splitBySize, type PickedFile } from 
 import { tap } from '../lib/haptics'
 import { subscribeShared, takeShared } from '../lib/share-inbox'
 import { uploadPicked } from '../lib/transfer'
-import { clay, colors, fonts, text } from '../theme'
+import { fonts, type Palette, type Theme } from '../theme'
+import { useStyles, useTheme } from '../state/theme'
 import { Chip, Notice, PillButton } from './ui'
 
 type QueuedStatus = 'queued' | 'saving' | 'saved' | 'failed'
@@ -41,7 +42,7 @@ function sizeOf(asset: DocumentPicker.DocumentPickerAsset): number {
   }
 }
 
-function tintFor(mimeType: string | undefined): string {
+function tintFor(mimeType: string | undefined, colors: Palette): string {
   if (mimeType?.startsWith('image/')) return colors.lilac
   if (mimeType?.startsWith('video/')) return colors.mint
   if (mimeType?.startsWith('audio/')) return colors.accent
@@ -76,6 +77,8 @@ export function UploadPanel({
   acceptShared: boolean
   folderId?: string | null
 }) {
+  const styles = useStyles(makeStyles)
+  const { clay, colors, text } = useTheme()
   const [chosen, setChosen] = useState<Queued[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -212,6 +215,8 @@ export function UploadPanel({
 
 /** "Choose files" area: the + gently breathes while the queue is empty and springs on press. */
 function Picker({ idle, busy, onPress }: { idle: boolean; busy: boolean; onPress: () => void }) {
+  const styles = useStyles(makeStyles)
+  const { clay, text } = useTheme()
   const press = useSharedValue(1)
   const breathe = useSharedValue(0)
 
@@ -246,6 +251,8 @@ function Picker({ idle, busy, onPress }: { idle: boolean; busy: boolean; onPress
 
 /** One queued file: slides in, shows an animated progress bar while sending, a check when saved. */
 function QueueItem({ item, busy, onRemove }: { item: Queued; busy: boolean; onRemove: () => void }) {
+  const styles = useStyles(makeStyles)
+  const { clay, colors, text } = useTheme()
   const progress = useSharedValue(item.progress)
   const pulse = useSharedValue(1)
   const forwarding = item.status === 'saving' && item.progress >= 1
@@ -269,7 +276,7 @@ function QueueItem({ item, busy, onRemove }: { item: Queued; busy: boolean; onRe
           <MaterialIcons name="check" size={22} color={colors.ink} />
         </Animated.View>
       ) : (
-        <View style={[clay.pill, styles.badge, { backgroundColor: tintFor(item.mimeType) }]}>
+        <View style={[clay.pill, styles.badge, { backgroundColor: tintFor(item.mimeType, colors) }]}>
           <Text style={styles.badgeText}>{fileExt(item.name)}</Text>
         </View>
       )}
@@ -302,23 +309,24 @@ function QueueItem({ item, busy, onRemove }: { item: Queued; busy: boolean; onRe
   )
 }
 
-const styles = StyleSheet.create({
-  well: { padding: 14, gap: 12 },
-  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  plus: { width: 44, height: 44, borderRadius: 16, justifyContent: 'center', backgroundColor: colors.accent },
-  plusText: { fontFamily: fonts.monoMedium, fontSize: 22, color: colors.ink },
-  pickText: { flex: 1, gap: 2 },
-  pickTitle: { fontFamily: fonts.display, fontSize: 17, color: colors.ink },
-  queue: { gap: 10 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
-  item: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 10 },
-  badge: { width: 40, height: 40, borderRadius: 14, justifyContent: 'center' },
-  badgeText: { fontFamily: fonts.monoMedium, fontSize: 9, color: colors.ink, letterSpacing: 1 },
-  itemText: { flex: 1, minWidth: 0, gap: 2 },
-  itemName: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.ink },
-  remove: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.field },
-  grow: { flexGrow: 1 },
-  check: { backgroundColor: colors.mint, alignItems: 'center' },
-  track: { height: 4, borderRadius: 2, backgroundColor: colors.field, overflow: 'hidden', marginTop: 4 },
-  bar: { height: 4, borderRadius: 2, backgroundColor: colors.ink },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    well: { padding: 14, gap: 12 },
+    pickRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    plus: { width: 44, height: 44, borderRadius: 16, justifyContent: 'center', backgroundColor: colors.accent },
+    plusText: { fontFamily: fonts.monoMedium, fontSize: 22, color: colors.ink },
+    pickText: { flex: 1, gap: 2 },
+    pickTitle: { fontFamily: fonts.display, fontSize: 17, color: colors.ink },
+    queue: { gap: 10 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+    item: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 10 },
+    badge: { width: 40, height: 40, borderRadius: 14, justifyContent: 'center' },
+    badgeText: { fontFamily: fonts.monoMedium, fontSize: 9, color: colors.ink, letterSpacing: 1 },
+    itemText: { flex: 1, minWidth: 0, gap: 2 },
+    itemName: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.ink },
+    remove: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.field },
+    grow: { flexGrow: 1 },
+    check: { backgroundColor: colors.mint, alignItems: 'center' },
+    track: { height: 4, borderRadius: 2, backgroundColor: colors.field, overflow: 'hidden', marginTop: 4 },
+    bar: { height: 4, borderRadius: 2, backgroundColor: colors.ink },
+  })

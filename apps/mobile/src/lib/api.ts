@@ -24,6 +24,18 @@ export interface Folder {
   updatedAt: string
 }
 
+/** `GET /api/profile` (gateway). */
+export interface Profile {
+  name: string
+  displayName: string | null
+  telegramName: string
+  initials: string
+  avatar: 'initials' | 'emoji' | 'image'
+  avatarEmoji: string | null
+  /** Changes on every profile change; part of the photo URL so a new photo is not served from cache. */
+  avatarVersion: string
+}
+
 export interface Result<T> {
   ok: boolean
   data?: T
@@ -292,6 +304,35 @@ export function createPocketClient(options: PocketClientOptions) {
     return result.ok ? { ok: true, data: { moved: result.data?.moved ?? 0 } } : { ok: false, message: result.message }
   }
 
+  async function profileCall(pathname: string, init: RequestInit, fallback: string): Promise<Result<Profile>> {
+    const result = await folderCall<{ ok?: boolean; profile?: Profile; message?: string }>(pathname, init, fallback)
+    return result.ok && result.data?.profile ? { ok: true, data: result.data.profile } : { ok: false, message: result.message ?? fallback }
+  }
+
+  /** Name and avatar (`GET /api/profile`). Older gateways without profiles answer with an error. */
+  function profile(): Promise<Result<Profile>> {
+    return profileCall('/api/profile', {}, 'Your profile could not be loaded.')
+  }
+
+  /** displayName null goes back to the Telegram name; an emoji replaces any photo. */
+  function updateProfile(changes: { displayName?: string | null; avatarEmoji?: string | null }): Promise<Result<Profile>> {
+    return profileCall('/api/profile', jsonBody('PATCH', changes), 'Your profile was not saved.')
+  }
+
+  /** Back to initials (clears the photo and the emoji). */
+  function clearAvatar(): Promise<Result<Profile>> {
+    return profileCall('/api/profile/avatar', { method: 'DELETE' }, 'The avatar was not reset.')
+  }
+
+  /** Raw-bytes photo upload (`PUT /api/profile/avatar`); the gateway crops it to a 256 px JPEG. */
+  function avatarUploadRequest(mimeType: string): { url: string; headers: Record<string, string> } {
+    return { url: url('/api/profile/avatar'), headers: { ...authHeaders(), 'content-type': mimeType } }
+  }
+
+  function avatarUrl(version: string): string {
+    return url(`/api/profile/avatar?v=${encodeURIComponent(version)}`)
+  }
+
   /** Raw-bytes upload straight to the gateway (`POST /api/files`, 2 GB limit enforced there too). */
   function uploadRequest(fileName: string): { url: string; headers: Record<string, string> } {
     return { url: url('/api/files'), headers: { ...authHeaders(), 'x-file-name': encodeURIComponent(fileName) } }
@@ -315,6 +356,11 @@ export function createPocketClient(options: PocketClientOptions) {
     renameFolder,
     deleteFolder,
     moveFiles,
+    profile,
+    updateProfile,
+    clearAvatar,
+    avatarUploadRequest,
+    avatarUrl,
     uploadRequest,
     fileUrl,
   }
@@ -350,6 +396,18 @@ export function canResetStep(step: string): boolean {
 }
 
 /** Parses the JSON body the gateway (or web upload route) returns after an upload. */
+/** Reads the `PUT /api/profile/avatar` response. */
+export function parseProfileResult(status: number, body: string): Result<Profile> {
+  if (status === 413) return { ok: false, message: 'Use a photo under 5 MB.' }
+  try {
+    const data = JSON.parse(body) as { ok?: boolean; profile?: Profile; message?: string }
+    if (status >= 200 && status < 300 && data.ok && data.profile) return { ok: true, data: data.profile }
+    return { ok: false, message: data.message ?? 'The photo was not saved.' }
+  } catch {
+    return { ok: false, message: 'The photo was not saved.' }
+  }
+}
+
 export function parseUploadResult(status: number, body: string): Result<DriveFile> {
   try {
     const data = JSON.parse(body) as { ok?: boolean; file?: DriveFile; message?: string }

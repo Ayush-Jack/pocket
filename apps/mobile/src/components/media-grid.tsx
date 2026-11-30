@@ -7,7 +7,8 @@ import type { PocketClient } from '../lib/api'
 import type { DriveFile } from '../lib/files'
 import { buildGridRows, formatDuration, type GridRow } from '../lib/timeline'
 import { useVideoThumbnail } from '../lib/video-thumbnail'
-import { colors, fonts } from '../theme'
+import { fonts, type Theme } from '../theme'
+import { useStyles, useTheme } from '../state/theme'
 import { Shimmer } from './shimmer'
 
 export const GRID_COLUMNS = 3
@@ -31,6 +32,8 @@ export function MediaGrid({
   onRefresh?: () => void
   bottomInset?: number
 }) {
+  const styles = useStyles(makeStyles)
+  const { colors } = useTheme()
   const { width } = useWindowDimensions()
   const size = (width - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS
   const rows = useMemo(() => buildGridRows(files, GRID_COLUMNS), [files])
@@ -62,6 +65,7 @@ export function MediaGrid({
 
 /** Memoized: tiles skip re-rendering when the grid re-renders for unrelated state (e.g. pull-to-refresh). */
 const Tile = memo(function Tile({ file, client, size, onOpen }: { file: DriveFile; client: PocketClient; size: number; onOpen: (file: DriveFile) => void }) {
+  const styles = useStyles(makeStyles)
   const video = file.mimeType.startsWith('video/')
   const preview = useVideoThumbnail(client, file.id, video)
   const [loaded, setLoaded] = useState(false)
@@ -98,17 +102,18 @@ const Tile = memo(function Tile({ file, client, size, onOpen }: { file: DriveFil
   )
 })
 
-const styles = StyleSheet.create({
-  header: { fontFamily: fonts.bodyStrong, fontSize: 15, color: colors.ink, paddingHorizontal: 14, paddingTop: 18, paddingBottom: 10 },
-  row: { flexDirection: 'row', gap: GRID_GAP, paddingBottom: GRID_GAP },
-  tile: { backgroundColor: colors.well, overflow: 'hidden' },
-  badge: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  badgeText: { fontFamily: fonts.bodyStrong, fontSize: 12, color: '#fff', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 3 },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    header: { fontFamily: fonts.bodyStrong, fontSize: 15, color: colors.ink, paddingHorizontal: 14, paddingTop: 18, paddingBottom: 10 },
+    row: { flexDirection: 'row', gap: GRID_GAP, paddingBottom: GRID_GAP },
+    tile: { backgroundColor: colors.well, overflow: 'hidden' },
+    badge: {
+      position: 'absolute',
+      top: 6,
+      right: 6,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    badgeText: { fontFamily: fonts.bodyStrong, fontSize: 12, color: '#fff', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 3 },
+  })

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { SIGNED_OUT_MESSAGE, createPocketClient, normalizeBaseUrl, type DriveData, type Folder, type PocketClient } from '../lib/api'
+import { SIGNED_OUT_MESSAGE, createPocketClient, normalizeBaseUrl, type DriveData, type Folder, type PocketClient, type Profile } from '../lib/api'
 import { deviceInfo, loadDeviceToken, saveDeviceToken } from '../lib/device'
 
 interface PocketState {
@@ -11,6 +11,9 @@ interface PocketState {
   /** The user's folders; empty when the gateway has no folder routes yet. */
   folders: Folder[]
   loadingDrive: boolean
+  /** Name and avatar; null until loaded or when the gateway has no profile routes yet. */
+  profile: Profile | null
+  setProfile: (profile: Profile) => void
   refresh: () => Promise<void>
   removeLocal: (id: string) => void
   signOut: () => Promise<void>
@@ -35,6 +38,7 @@ export function PocketProvider({ children }: { children: ReactNode }) {
   const [driveError, setDriveError] = useState<string | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
   const [loadingDrive, setLoadingDrive] = useState(false)
+  const [profile, setProfile] = useState<Profile | null>(null)
 
   useEffect(() => {
     if (!config.url) return
@@ -59,8 +63,10 @@ export function PocketProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!client) return
     setLoadingDrive(true)
-    const [result, folderList] = await Promise.all([client.drive(), client.folders()])
+    const [result, folderList, profileResult] = await Promise.all([client.drive(), client.folders(), client.profile()])
     setLoadingDrive(false)
+    // Like folders, the profile is optional: keep the last one on failure.
+    if (profileResult.ok && profileResult.data) setProfile(profileResult.data)
     // Folders are optional: an older gateway or a blip keeps the last list instead of failing the drive.
     if (folderList.ok && folderList.data) setFolders(folderList.data.folders)
     if (result.ok && result.data) {
@@ -82,11 +88,12 @@ export function PocketProvider({ children }: { children: ReactNode }) {
     setDrive(null)
     setDriveError(null)
     setFolders([])
+    setProfile(null)
   }, [client])
 
   const value = useMemo<PocketState>(
-    () => ({ client, configError: config.error, drive, driveError, folders, loadingDrive, refresh, removeLocal, signOut }),
-    [client, drive, driveError, folders, loadingDrive, refresh, removeLocal, signOut],
+    () => ({ client, configError: config.error, drive, driveError, folders, loadingDrive, profile, setProfile, refresh, removeLocal, signOut }),
+    [client, drive, driveError, folders, loadingDrive, profile, refresh, removeLocal, signOut],
   )
 
   return <PocketContext.Provider value={value}>{children}</PocketContext.Provider>

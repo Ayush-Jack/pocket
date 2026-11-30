@@ -3,7 +3,8 @@ import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { colors, fonts } from '../theme'
+import { fonts, type Theme } from '../theme'
+import { useStyles, useTheme } from '../state/theme'
 import { Logo } from './ui'
 
 /** Space the floating tab nav covers; tab lists add it (plus the bottom inset) as padding. */
@@ -14,7 +15,7 @@ export function IconButton({
   name,
   label,
   onPress,
-  color = colors.ink,
+  color,
   size = 24,
 }: {
   name: keyof typeof MaterialIcons.glyphMap
@@ -23,6 +24,8 @@ export function IconButton({
   color?: string
   size?: number
 }) {
+  const styles = useStyles(makeStyles)
+  const { colors } = useTheme()
   return (
     <Pressable
       accessibilityRole="button"
@@ -31,13 +34,14 @@ export function IconButton({
       hitSlop={6}
       style={({ pressed }) => [styles.icon, pressed && styles.iconPressed]}
     >
-      <MaterialIcons name={name} size={size} color={color} />
+      <MaterialIcons name={name} size={size} color={color ?? colors.ink} />
     </Pressable>
   )
 }
 
 /** Photos top bar: logo + status on the left, upload and account on the right. */
-export function HomeBar({ status, initial, onUpload, onAccount }: { status: string; initial: string; onUpload: () => void; onAccount: () => void }) {
+export function HomeBar({ status, avatar, onUpload, onAccount }: { status: string; avatar: ReactNode; onUpload: () => void; onAccount: () => void }) {
+  const styles = useStyles(makeStyles)
   const insets = useSafeAreaInsets()
   return (
     <View style={[styles.home, { paddingTop: insets.top + 6 }]}>
@@ -54,9 +58,9 @@ export function HomeBar({ status, initial, onUpload, onAccount }: { status: stri
         accessibilityLabel="Account and settings"
         onPress={onAccount}
         hitSlop={6}
-        style={({ pressed }) => [styles.avatar, pressed && styles.iconPressed]}
+        style={({ pressed }) => [styles.avatar, pressed && styles.avatarPressed]}
       >
-        <Text style={styles.avatarText}>{initial}</Text>
+        {avatar}
       </Pressable>
     </View>
   )
@@ -64,6 +68,7 @@ export function HomeBar({ status, initial, onUpload, onAccount }: { status: stri
 
 /** Back arrow + title, for pushed screens. */
 export function SubHeader({ title, right }: { title: string; right?: ReactNode }) {
+  const styles = useStyles(makeStyles)
   const insets = useSafeAreaInsets()
   return (
     <View style={[styles.sub, { paddingTop: insets.top + 4 }]}>
@@ -78,6 +83,7 @@ export function SubHeader({ title, right }: { title: string; right?: ReactNode }
 
 /** Large page title used by tab screens without the home bar. */
 export function TabTitle({ title }: { title: string }) {
+  const styles = useStyles(makeStyles)
   const insets = useSafeAreaInsets()
   return (
     <Text style={[styles.tabTitle, { paddingTop: insets.top + 14 }]} accessibilityRole="header">
@@ -86,16 +92,17 @@ export function TabTitle({ title }: { title: string }) {
   )
 }
 
-const styles = StyleSheet.create({
-  icon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  iconPressed: { backgroundColor: 'rgba(62, 74, 92, 0.1)' },
-  home: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 6, backgroundColor: colors.clay },
-  homeText: { flex: 1, minWidth: 0 },
-  brand: { fontFamily: fonts.displayStrong, fontSize: 21, color: colors.ink },
-  status: { fontFamily: fonts.mono, fontSize: 11, color: colors.muted },
-  avatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.lilac, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
-  avatarText: { fontFamily: fonts.bodyStrong, fontSize: 15, color: colors.ink },
-  sub: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingBottom: 4, backgroundColor: colors.clay },
-  subTitle: { flex: 1, fontFamily: fonts.display, fontSize: 20, color: colors.ink },
-  tabTitle: { fontFamily: fonts.display, fontSize: 28, color: colors.ink, paddingHorizontal: 18, paddingBottom: 10 },
-})
+const makeStyles = ({ colors, shadow }: Theme) =>
+  StyleSheet.create({
+    icon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+    iconPressed: { backgroundColor: shadow.scrim },
+    home: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 6, backgroundColor: colors.clay },
+    homeText: { flex: 1, minWidth: 0 },
+    brand: { fontFamily: fonts.displayStrong, fontSize: 21, color: colors.ink },
+    status: { fontFamily: fonts.mono, fontSize: 11, color: colors.muted },
+    avatar: { marginLeft: 2 },
+    avatarPressed: { opacity: 0.7 },
+    sub: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingBottom: 4, backgroundColor: colors.clay },
+    subTitle: { flex: 1, fontFamily: fonts.display, fontSize: 20, color: colors.ink },
+    tabTitle: { fontFamily: fonts.display, fontSize: 28, color: colors.ink, paddingHorizontal: 18, paddingBottom: 10 },
+  })

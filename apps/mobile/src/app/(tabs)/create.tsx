@@ -1,20 +1,22 @@
-import { StatusBar } from 'expo-status-bar'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { NAV_CLEARANCE, TabTitle } from '../../components/headers'
 import { UploadPanel } from '../../components/upload-panel'
 import { impact } from '../../lib/haptics'
 import { usePocket } from '../../state/pocket'
-import { colors, text } from '../../theme'
+import { type Theme } from '../../theme'
+import { useStyles, useTheme, ThemeStatusBar } from '../../state/theme'
 
 /** Upload: pick photos, videos or documents and save them to Telegram. */
 export default function Create() {
+  const styles = useStyles(makeStyles)
+  const { text } = useTheme()
   const insets = useSafeAreaInsets()
   const { client, drive, refresh } = usePocket()
 
   return (
     <View style={styles.root}>
-      <StatusBar style="dark" />
+      <ThemeStatusBar />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: NAV_CLEARANCE + insets.bottom }]} keyboardShouldPersistTaps="handled">
         <TabTitle title="Create" />
         <Text style={[text.muted, styles.lead]}>Back up photos, videos and documents to your Telegram. Up to 2 GB per file.</Text>
@@ -36,9 +38,10 @@ export default function Create() {
   )
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.clay },
-  content: { gap: 14 },
-  lead: { paddingHorizontal: 18 },
-  panel: { paddingHorizontal: 14 },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.clay },
+    content: { gap: 14 },
+    lead: { paddingHorizontal: 18 },
+    panel: { paddingHorizontal: 14 },
+  })
