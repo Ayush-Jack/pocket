@@ -358,3 +358,59 @@ export async function createDirectUploadTarget(): Promise<{
   const uploadUrl = new URL('/api/files', apiBase()).toString()
   return { ok: true, uploadUrl, ticket }
 }
+
+export interface DriveFolder {
+  id: string
+  name: string
+  fileCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FolderList {
+  rootFolderId: string
+  folders: DriveFolder[]
+}
+
+export async function listDriveFolders(): Promise<DriveResult<FolderList>> {
+  const result = await readJson<{ ok?: boolean; rootFolderId?: string; folders?: DriveFolder[]; message?: string }>('/api/folders')
+  if (!result.ok || !result.data?.ok || !result.data.folders || !result.data.rootFolderId) {
+    return { ok: false, message: result.data?.message ?? result.message ?? 'Folders could not be loaded.' }
+  }
+  return { ok: true, data: { rootFolderId: result.data.rootFolderId, folders: result.data.folders } }
+}
+
+async function folderCall(
+  pathname: string,
+  method: string,
+  body: unknown,
+  fallback: string,
+): Promise<DriveResult<{ folder?: DriveFolder; moved?: number; movedFiles?: number }>> {
+  const result = await readJson<{ ok?: boolean; folder?: DriveFolder; moved?: number; movedFiles?: number; message?: string }>(
+    pathname,
+    body === undefined
+      ? { method }
+      : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+  )
+  if (!result.ok || !result.data?.ok) {
+    return { ok: false, message: result.data?.message ?? result.message ?? fallback }
+  }
+  return { ok: true, data: result.data }
+}
+
+export function createDriveFolder(name: string) {
+  return folderCall('/api/folders', 'POST', { name }, 'The folder was not created.')
+}
+
+export function renameDriveFolder(id: string, name: string) {
+  return folderCall(`/api/folders/${encodeURIComponent(id)}`, 'PATCH', { name }, 'The folder was not renamed.')
+}
+
+export function deleteDriveFolder(id: string) {
+  return folderCall(`/api/folders/${encodeURIComponent(id)}`, 'DELETE', undefined, 'The folder was not deleted.')
+}
+
+/** folderId null moves the files out of any folder, back to My Drive. */
+export function moveDriveFiles(fileIds: string[], folderId: string | null) {
+  return folderCall('/api/files/move', 'POST', { fileIds, folderId }, 'The files were not moved.')
+}
