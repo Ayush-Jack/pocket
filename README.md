@@ -14,6 +14,16 @@ Pocket is a personal drive for one Telegram account. The files themselves stay i
 
 Photos and videos show in the card. The file name and Download appear when you open the item. Deleted files stay out of the lists.
 
+## Project docs
+
+- [AGENTS.md](AGENTS.md) — rules for AI coding agents (git, checks, security, releases). Read first.
+- [docs/PRD.md](docs/PRD.md) — product requirements, screens, states, scope and roadmap.
+- [docs/DESIGN.md](docs/DESIGN.md) — design tokens, components, layouts, accessibility.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — services, data flows, auth, env vars, deploys.
+- [docs/DATABASE.md](docs/DATABASE.md) — schema, ER diagram, indexes, migrations.
+- [docs/API.md](docs/API.md) — every endpoint with auth, shapes and error codes.
+- [docs/00-complete-project-flow-and-guidelines.md](docs/00-complete-project-flow-and-guidelines.md) — original plan (historical).
+
 ## Requirements
 
 - Node.js 22 or newer
