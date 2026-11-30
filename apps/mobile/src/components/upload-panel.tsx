@@ -60,7 +60,7 @@ function warn(message: string) {
 }
 
 /** Multi-file upload with the same 2 GB pre-check and one-by-one saving as the web form. */
-export function UploadPanel({ client, onSaved }: { client: PocketClient; onSaved: () => void }) {
+export function UploadPanel({ client, onSaved, folderId = null }: { client: PocketClient; onSaved: () => void; folderId?: string | null }) {
   const [chosen, setChosen] = useState<Queued[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -104,7 +104,7 @@ export function UploadPanel({ client, onSaved }: { client: PocketClient; onSaved
         if (next === null) return
         last = next
         update(item.key, { progress: next })
-      })
+      }, folderId)
     }
     let saved = 0
     const failed: string[] = []

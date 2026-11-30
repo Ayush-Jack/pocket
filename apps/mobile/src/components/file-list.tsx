@@ -1,5 +1,6 @@
 import { FlashList } from '@shopify/flash-list'
 import type { ReactElement } from 'react'
+import { router } from 'expo-router'
 import { ActionSheetIOS, Alert, Platform, RefreshControl } from 'react-native'
 import type { PocketClient } from '../lib/api'
 import { isMedia, type DriveFile, type DriveView } from '../lib/files'
@@ -35,19 +36,23 @@ export function FileList({
 
   function more(file: DriveFile) {
     tap()
-    const run = (choice: 'share' | 'delete') => void (choice === 'share' ? actions.download(file) : actions.remove(file))
+    const run = (choice: 'share' | 'move' | 'delete') => {
+      if (choice === 'move') router.push({ pathname: '/move', params: { id: file.id } })
+      else void (choice === 'share' ? actions.download(file) : actions.remove(file))
+    }
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
-        { title: file.name, options: ['Share', 'Move to bin', 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
-        (index) => (index === 0 ? run('share') : index === 1 ? run('delete') : undefined),
+        { title: file.name, options: ['Share', 'Move to folder', 'Move to bin', 'Cancel'], destructiveButtonIndex: 2, cancelButtonIndex: 3 },
+        (index) => (index === 0 ? run('share') : index === 1 ? run('move') : index === 2 ? run('delete') : undefined),
       )
       return
     }
+    // Android alerts show at most three buttons, so Cancel is a tap outside.
     Alert.alert(file.name, undefined, [
+      { text: 'Move to folder', onPress: () => run('move') },
       { text: 'Share', onPress: () => run('share') },
       { text: 'Move to bin', style: 'destructive', onPress: () => run('delete') },
-      { text: 'Cancel', style: 'cancel' },
-    ])
+    ], { cancelable: true })
   }
 
   return (

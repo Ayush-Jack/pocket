@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { SIGNED_OUT_MESSAGE, createPocketClient, normalizeBaseUrl, type DriveData, type PocketClient } from '../lib/api'
+import { SIGNED_OUT_MESSAGE, createPocketClient, normalizeBaseUrl, type DriveData, type Folder, type PocketClient } from '../lib/api'
 import { deviceInfo, loadDeviceToken, saveDeviceToken } from '../lib/device'
 
 interface PocketState {
@@ -8,6 +8,8 @@ interface PocketState {
   configError: string | null
   drive: DriveData | null
   driveError: string | null
+  /** The user's folders; empty when the gateway has no folder routes yet. */
+  folders: Folder[]
   loadingDrive: boolean
   refresh: () => Promise<void>
   removeLocal: (id: string) => void
@@ -31,6 +33,7 @@ export function PocketProvider({ children }: { children: ReactNode }) {
   const [client, setClient] = useState<PocketClient | null>(null)
   const [drive, setDrive] = useState<DriveData | null>(null)
   const [driveError, setDriveError] = useState<string | null>(null)
+  const [folders, setFolders] = useState<Folder[]>([])
   const [loadingDrive, setLoadingDrive] = useState(false)
 
   useEffect(() => {
@@ -56,8 +59,10 @@ export function PocketProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!client) return
     setLoadingDrive(true)
-    const result = await client.drive()
+    const [result, folderList] = await Promise.all([client.drive(), client.folders()])
     setLoadingDrive(false)
+    // Folders are optional: an older gateway or a blip keeps the last list instead of failing the drive.
+    if (folderList.ok && folderList.data) setFolders(folderList.data.folders)
     if (result.ok && result.data) {
       setDrive(result.data)
       setDriveError(null)
@@ -76,11 +81,12 @@ export function PocketProvider({ children }: { children: ReactNode }) {
     if (client) await client.logout()
     setDrive(null)
     setDriveError(null)
+    setFolders([])
   }, [client])
 
   const value = useMemo<PocketState>(
-    () => ({ client, configError: config.error, drive, driveError, loadingDrive, refresh, removeLocal, signOut }),
-    [client, drive, driveError, loadingDrive, refresh, removeLocal, signOut],
+    () => ({ client, configError: config.error, drive, driveError, folders, loadingDrive, refresh, removeLocal, signOut }),
+    [client, drive, driveError, folders, loadingDrive, refresh, removeLocal, signOut],
   )
 
   return <PocketContext.Provider value={value}>{children}</PocketContext.Provider>

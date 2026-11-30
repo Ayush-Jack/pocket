@@ -240,6 +240,55 @@ describe('gateway file routes', () => {
   })
 })
 
+describe('folder routes', () => {
+  const folder = { id: 'fo1', name: 'Trips', fileCount: 2, createdAt: '2026-11-30T09:00:00.000Z', updatedAt: '2026-11-30T09:00:00.000Z' }
+
+  it('lists folders with the device token', async () => {
+    const f = fakeFetch(ok({ ok: true, rootFolderId: 'root', folders: [folder] }))
+    const result = await setup(f).c.folders()
+    expect(result).toEqual({ ok: true, data: { rootFolderId: 'root', folders: [folder] } })
+    const [url, init] = call(f, 0)
+    expect(url).toBe('https://api.pocket.example.com/api/folders')
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`)
+  })
+
+  it('treats a gateway without folders as an error, not a crash', async () => {
+    const f = fakeFetch({ status: 502, body: '<html>Bad gateway</html>' })
+    expect((await setup(f).c.folders()).ok).toBe(false)
+  })
+
+  it('creates, renames and deletes with JSON bodies', async () => {
+    const f = fakeFetch(ok({ ok: true, folder }), ok({ ok: true, folder: { ...folder, name: 'Goa' } }), ok({ ok: true, movedFiles: 2 }))
+    const { c } = setup(f)
+    expect((await c.createFolder('Trips')).data?.id).toBe('fo1')
+    expect((await c.renameFolder('fo/1', 'Goa')).data?.name).toBe('Goa')
+    expect((await c.deleteFolder('fo1')).data).toEqual({ movedFiles: 2 })
+    expect(call(f, 0)[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ name: 'Trips' }) })
+    expect(call(f, 1)[0]).toBe('https://api.pocket.example.com/api/folders/fo%2F1')
+    expect(call(f, 1)[1]).toMatchObject({ method: 'PATCH', body: JSON.stringify({ name: 'Goa' }) })
+    expect(call(f, 2)[1].method).toBe('DELETE')
+  })
+
+  it('passes server messages through, e.g. duplicate names', async () => {
+    const f = fakeFetch({ status: 409, body: { ok: false, code: 'FOLDER_EXISTS', message: 'A folder with that name already exists.' } })
+    expect(await setup(f).c.createFolder('Trips')).toEqual({ ok: false, message: 'A folder with that name already exists.' })
+  })
+
+  it('moves files, with null meaning back to My Drive', async () => {
+    const f = fakeFetch(ok({ ok: true, moved: 1, folderId: 'root' }))
+    expect((await setup(f).c.moveFiles(['a'], null)).data).toEqual({ moved: 1 })
+    expect(call(f, 0)[0]).toBe('https://api.pocket.example.com/api/files/move')
+    expect(call(f, 0)[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ fileIds: ['a'], folderId: null }) })
+  })
+
+  it('reports sign-out on a rejected token', async () => {
+    const f = fakeFetch(signedOut401)
+    const { c, onSignedOut } = setup(f)
+    expect(await c.moveFiles(['a'], 'fo1')).toEqual({ ok: false, message: SIGNED_OUT_MESSAGE })
+    expect(onSignedOut).toHaveBeenCalled()
+  })
+})
+
 describe('sign-in copy', () => {
   it('matches the web prompts', () => {
     const base = { ok: true, ready: false, hint: null, delivery: null, retry: false }
