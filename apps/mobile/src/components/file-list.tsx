@@ -7,7 +7,7 @@ import { isMedia, type DriveFile, type DriveView } from '../lib/files'
 import { tap } from '../lib/haptics'
 import { openViewer } from '../lib/navigation'
 import { useFileActions } from '../state/use-file-actions'
-import { colors } from '../theme'
+import { useTheme } from '../state/theme'
 import { FileRow } from './file-row'
 
 /** Vertical list for documents and mixed results. Media rows open the viewer; documents open the share sheet. */
@@ -32,6 +32,7 @@ export function FileList({
   onRefresh?: () => void
   bottomInset?: number
 }) {
+  const { colors } = useTheme()
   const actions = useFileActions()
 
   function more(file: DriveFile) {

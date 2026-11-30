@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { StyleSheet } from 'react-native'
+import { useTheme } from '../state/theme'
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated'
 
 interface ShimmerDriver {
@@ -39,10 +40,11 @@ export function Shimmer({ width }: { width: number }) {
 
   useEffect(() => retain(), [retain])
 
+  const { dark } = useTheme()
   const band = width * 0.8
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: -band + progress.value * (width + band) }] }))
 
-  return <Animated.View pointerEvents="none" style={[styles.band, { width: band }, style]} />
+  return <Animated.View pointerEvents="none" style={[styles.band, dark && styles.bandDark, { width: band }, style]} />
 }
 
 const styles = StyleSheet.create({
@@ -52,5 +54,8 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundImage: 'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.65) 50%, rgba(255,255,255,0) 100%)',
+  },
+  bandDark: {
+    backgroundImage: 'linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.07) 50%, rgba(255,255,255,0) 100%)',
   },
 })

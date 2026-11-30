@@ -4,18 +4,21 @@ import * as Linking from 'expo-linking'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Screen } from '../components/screen'
 import { BrandHeader, Card, PillButton } from '../components/ui'
-import { clay, colors, fonts, text } from '../theme'
+import { fonts, type Theme } from '../theme'
+import { useStyles, useTheme } from '../state/theme'
 
 const photo = require('../../assets/developer.jpg')
 
 /** Same links and copy as the web /developer page. */
 const profiles = [
-  { href: 'https://github.com/Ayush-Jack', label: 'GitHub', handle: '@Ayush-Jack', tint: colors.lilac },
-  { href: 'https://www.linkedin.com/in/ayush-srivastava0110/', label: 'LinkedIn', handle: 'ayush-srivastava0110', tint: colors.mint },
-  { href: 'https://www.ayushsrivastava.me/', label: 'Portfolio', handle: 'ayushsrivastava.me', tint: colors.peach },
+  { href: 'https://github.com/Ayush-Jack', label: 'GitHub', handle: '@Ayush-Jack', tint: 'lilac' },
+  { href: 'https://www.linkedin.com/in/ayush-srivastava0110/', label: 'LinkedIn', handle: 'ayush-srivastava0110', tint: 'mint' },
+  { href: 'https://www.ayushsrivastava.me/', label: 'Portfolio', handle: 'ayushsrivastava.me', tint: 'peach' },
 ] as const
 
 export default function Developer() {
+  const styles = useStyles(makeStyles)
+  const { clay, colors, text } = useTheme()
   return (
     <Screen>
       <Card>
@@ -36,7 +39,7 @@ export default function Developer() {
               accessibilityRole="link"
               accessibilityLabel={`${profile.label}, ${profile.handle}`}
               onPress={() => void Linking.openURL(profile.href)}
-              style={[clay.pill, styles.link, { backgroundColor: profile.tint }]}
+              style={[clay.pill, styles.link, { backgroundColor: colors[profile.tint] }]}
             >
               <View style={styles.linkText}>
                 <Text style={styles.linkLabel}>{profile.label}</Text>
@@ -69,16 +72,17 @@ export default function Developer() {
   )
 }
 
-const styles = StyleSheet.create({
-  photo: { width: '100%', aspectRatio: 4 / 5, borderRadius: 22, backgroundColor: colors.well },
-  kicker: { fontFamily: fonts.mono, fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: colors.muted },
-  hero: { fontFamily: fonts.display, fontSize: 30, lineHeight: 34, color: colors.ink },
-  lead: { fontFamily: fonts.bodyMedium, fontSize: 16, lineHeight: 23, color: colors.ink },
-  links: { gap: 10 },
-  link: { paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'space-between' },
-  linkText: { gap: 2 },
-  linkLabel: { fontFamily: fonts.display, fontSize: 16, color: colors.ink },
-  arrow: { fontFamily: fonts.mono, fontSize: 16, color: colors.ink },
-  h2: { fontFamily: fonts.display, fontSize: 26, color: colors.ink },
-  fit: { alignSelf: 'flex-start' },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    photo: { width: '100%', aspectRatio: 4 / 5, borderRadius: 22, backgroundColor: colors.well },
+    kicker: { fontFamily: fonts.mono, fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: colors.muted },
+    hero: { fontFamily: fonts.display, fontSize: 30, lineHeight: 34, color: colors.ink },
+    lead: { fontFamily: fonts.bodyMedium, fontSize: 16, lineHeight: 23, color: colors.ink },
+    links: { gap: 10 },
+    link: { paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'space-between' },
+    linkText: { gap: 2 },
+    linkLabel: { fontFamily: fonts.display, fontSize: 16, color: colors.ink },
+    arrow: { fontFamily: fonts.mono, fontSize: 16, color: colors.ink },
+    h2: { fontFamily: fonts.display, fontSize: 26, color: colors.ink },
+    fit: { alignSelf: 'flex-start' },
+  })

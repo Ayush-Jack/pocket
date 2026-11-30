@@ -9,13 +9,12 @@ import { useFonts } from 'expo-font'
 import { Stack } from 'expo-router'
 import { ShareIntentProvider } from 'expo-share-intent'
 import * as SplashScreen from 'expo-splash-screen'
-import { StatusBar } from 'expo-status-bar'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { ShareIntentHandler } from '../components/share-intent-handler'
 import { ShimmerProvider } from '../components/shimmer'
 import { PocketProvider } from '../state/pocket'
-import { colors } from '../theme'
+import { ThemeProvider, ThemeStatusBar, useTheme } from '../state/theme'
 
 void SplashScreen.preventAutoHideAsync()
 SplashScreen.setOptions({ duration: 250, fade: true })
@@ -39,17 +38,28 @@ export default function RootLayout() {
       {/* Files are moved out of the intent immediately, so keep it when the app goes to background. */}
       <ShareIntentProvider options={{ resetOnBackground: false }}>
         <SafeAreaProvider>
-          <ShimmerProvider>
-            <PocketProvider>
-              <StatusBar style="dark" />
-              <ShareIntentHandler />
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.clay } }}>
-                <Stack.Screen name="viewer" options={{ animation: 'fade', presentation: 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />
-              </Stack>
-            </PocketProvider>
-          </ShimmerProvider>
+          <ThemeProvider>
+            <ShimmerProvider>
+              <PocketProvider>
+                <ShareIntentHandler />
+                <AppStack />
+              </PocketProvider>
+            </ShimmerProvider>
+          </ThemeProvider>
         </SafeAreaProvider>
       </ShareIntentProvider>
     </GestureHandlerRootView>
+  )
+}
+
+function AppStack() {
+  const { colors } = useTheme()
+  return (
+    <>
+      <ThemeStatusBar />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.clay } }}>
+        <Stack.Screen name="viewer" options={{ animation: 'fade', presentation: 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />
+      </Stack>
+    </>
   )
 }

@@ -104,6 +104,14 @@ CSS utility classes (`globals.css`): `.clay`, `.clay-pill`, `.clay-press`, `.cla
 | `zoomable-image.tsx` | Pinch / double-tap zoom in the viewer |
 | `boot-loader.tsx`, `shimmer.tsx` | Centered boot loader, shimmer skeleton tiles |
 | `share-intent-handler.tsx` | Receives Android share intents → share inbox → `/create` |
+| `profile-avatar.tsx` | Round avatar: photo, emoji, or initials from `GET /api/profile` (Photos header, Settings) |
+
+Mobile theme: `theme.ts` holds `themes.light` / `themes.dark` (same token names as web; dark
+values in §2.1); screens read them with `useTheme()` / `useStyles(makeStyles)` from
+`state/theme.tsx`. The choice (Light / Dark) is saved on the phone; switching fades through a
+short cover (skipped with reduce motion). No System option yet: following the OS needs
+`userInterfaceStyle: "automatic"` in `app.json`, a native change that needs a new APK. The
+native splash stays light.
 
 Reuse rule: build new UI from these pieces and the clay classes/styles; do not introduce a
 second visual language or a UI kit.
@@ -193,6 +201,9 @@ landscape media via contain-fit.
 - **Mobile Photos:** brand header (upload + account buttons), day-grouped timeline grid.
 - **Mobile Collections:** 2×2 covers (Photos, Videos, Documents, All files) + Folders list +
   "New folder".
+- **Mobile Settings `/settings`:** category list (Profile card, Appearance, Account & storage,
+  About, Developer); each opens its own screen. **Profile** edits the display name and avatar
+  (photo via the bundled document picker, one of 32 emoji or any single emoji, or initials).
 - **Mobile Create:** upload panel with picker and queued shared files.
 - **Mobile Viewer:** black/transparent full screen, swipe pager, zoom, filmstrip, actions
   (share/download, move, delete).

@@ -7,12 +7,15 @@ import { BrandHeader, Card, Notice, PillButton } from '../components/ui'
 import { canResetStep, promptFor, type AuthStatus } from '../lib/api'
 import { sharedCount } from '../lib/share-inbox'
 import { usePocket } from '../state/pocket'
-import { clay, colors, fonts, text } from '../theme'
+import { fonts, type Theme } from '../theme'
+import { useStyles, useTheme } from '../state/theme'
 
 const initial: AuthStatus = { ok: true, ready: false, step: 'starting', hint: null, delivery: null, retry: false }
 
 /** Same Telegram sign-in steps as the web login form, against the gateway's /api/auth route. */
 export default function Login() {
+  const styles = useStyles(makeStyles)
+  const { clay, colors, text } = useTheme()
   const { client, configError } = usePocket()
   const [status, setStatus] = useState<AuthStatus>(initial)
   const [value, setValue] = useState('')
@@ -130,16 +133,17 @@ export default function Login() {
   )
 }
 
-const styles = StyleSheet.create({
-  topRow: { flexDirection: 'row', justifyContent: 'flex-end' },
-  input: {
-    backgroundColor: colors.accent,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontFamily: fonts.body,
-    fontSize: 16,
-    color: colors.ink,
-    minHeight: 48,
-  },
-  actions: { gap: 10 },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    topRow: { flexDirection: 'row', justifyContent: 'flex-end' },
+    input: {
+      backgroundColor: colors.accent,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      fontFamily: fonts.body,
+      fontSize: 16,
+      color: colors.ink,
+      minHeight: 48,
+    },
+    actions: { gap: 10 },
+  })
