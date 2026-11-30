@@ -1,8 +1,7 @@
 import { Redirect } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, StyleSheet, Text } from 'react-native'
-import { Screen } from '../components/screen'
-import { BrandHeader, Card } from '../components/ui'
+import { StyleSheet, Text, View } from 'react-native'
+import { BootLoader } from '../components/boot-loader'
 import { usePocket } from '../state/pocket'
 import { colors, text } from '../theme'
 
@@ -24,20 +23,19 @@ export default function Index() {
 
   if (target) return <Redirect href={target} />
 
-  return (
-    <Screen>
-      <Card>
-        <BrandHeader title="Pocket" />
-        {configError ? (
-          <Text style={text.muted} accessibilityRole="alert">
-            {configError}
-          </Text>
-        ) : (
-          <ActivityIndicator color={colors.ink} style={styles.spinner} />
-        )}
-      </Card>
-    </Screen>
-  )
+  if (configError) {
+    return (
+      <View style={styles.center}>
+        <Text style={text.muted} accessibilityRole="alert">
+          {configError}
+        </Text>
+      </View>
+    )
+  }
+
+  return <BootLoader />
 }
 
-const styles = StyleSheet.create({ spinner: { alignSelf: 'flex-start' } })
+const styles = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: colors.field },
+})

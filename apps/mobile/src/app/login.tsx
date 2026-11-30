@@ -1,6 +1,7 @@
 import { router } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import { StyleSheet, Text, TextInput, View } from 'react-native'
+import { BootLoader } from '../components/boot-loader'
 import { Screen } from '../components/screen'
 import { BrandHeader, Card, Notice, PillButton } from '../components/ui'
 import { canResetStep, promptFor, type AuthStatus } from '../lib/api'
@@ -68,6 +69,9 @@ export default function Login() {
   const copy = promptFor(status)
   const waiting = status.step === 'offline' || status.step === 'starting'
   const resettable = canResetStep(status.step)
+
+  // Warm-up and retry states have nothing to type yet: show the centered loader instead of a card at the top.
+  if (waiting && !configError) return <BootLoader message={copy.label} />
 
   return (
     <Screen>

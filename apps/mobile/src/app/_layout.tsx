@@ -9,13 +9,14 @@ import { useFonts } from 'expo-font'
 import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
-import { useEffect } from 'react'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { ShimmerProvider } from '../components/shimmer'
 import { PocketProvider } from '../state/pocket'
 import { colors } from '../theme'
 
 void SplashScreen.preventAutoHideAsync()
+SplashScreen.setOptions({ duration: 250, fade: true })
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -28,21 +29,20 @@ export default function RootLayout() {
     JetBrainsMono_500Medium,
   })
 
-  useEffect(() => {
-    if (loaded || error) void SplashScreen.hideAsync()
-  }, [loaded, error])
-
   if (!loaded && !error) return null
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    // Hide the splash once the first screen has laid out (the centered loader matches it), not before.
+    <GestureHandlerRootView style={{ flex: 1 }} onLayout={() => SplashScreen.hide()}>
       <SafeAreaProvider>
-        <PocketProvider>
-          <StatusBar style="dark" />
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.clay } }}>
-            <Stack.Screen name="viewer" options={{ animation: 'fade', presentation: 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />
-          </Stack>
-        </PocketProvider>
+        <ShimmerProvider>
+          <PocketProvider>
+            <StatusBar style="dark" />
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.clay } }}>
+              <Stack.Screen name="viewer" options={{ animation: 'fade', presentation: 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />
+            </Stack>
+          </PocketProvider>
+        </ShimmerProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   )

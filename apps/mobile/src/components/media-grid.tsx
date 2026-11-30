@@ -1,13 +1,14 @@
 import { MaterialIcons } from '@expo/vector-icons'
 import { FlashList } from '@shopify/flash-list'
 import { Image } from 'expo-image'
-import { useMemo, type ReactElement } from 'react'
+import { memo, useMemo, useState, type ReactElement } from 'react'
 import { Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import type { PocketClient } from '../lib/api'
 import type { DriveFile } from '../lib/files'
 import { buildGridRows, formatDuration, type GridRow } from '../lib/timeline'
 import { useVideoThumbnail } from '../lib/video-thumbnail'
 import { colors, fonts } from '../theme'
+import { Shimmer } from './shimmer'
 
 export const GRID_COLUMNS = 3
 export const GRID_GAP = 2
@@ -59,10 +60,14 @@ export function MediaGrid({
   )
 }
 
-function Tile({ file, client, size, onOpen }: { file: DriveFile; client: PocketClient; size: number; onOpen: (file: DriveFile) => void }) {
+/** Memoized: tiles skip re-rendering when the grid re-renders for unrelated state (e.g. pull-to-refresh). */
+const Tile = memo(function Tile({ file, client, size, onOpen }: { file: DriveFile; client: PocketClient; size: number; onOpen: (file: DriveFile) => void }) {
   const video = file.mimeType.startsWith('video/')
   const preview = useVideoThumbnail(client, file.id, video)
+  const [loaded, setLoaded] = useState(false)
   const source = video ? preview?.thumbnail : { uri: client.fileUrl(file.id, 'preview'), headers: client.authHeaders() }
+  // Shimmer until the picture is on screen; a video whose frame could not be read keeps a plain tile.
+  const loading = !loaded && (!video || !preview || !!preview.thumbnail)
 
   return (
     <Pressable
@@ -71,8 +76,17 @@ function Tile({ file, client, size, onOpen }: { file: DriveFile; client: PocketC
       onPress={() => onOpen(file)}
       style={({ pressed }) => [{ width: size, height: size, opacity: pressed ? 0.75 : 1 }, styles.tile]}
     >
+      {loading ? <Shimmer width={size} /> : null}
       {source ? (
-        <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" transition={180} recyclingKey={file.id} cachePolicy="memory-disk" />
+        <Image
+          source={source}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          transition={250}
+          recyclingKey={file.id}
+          cachePolicy="memory-disk"
+          onLoadEnd={() => setLoaded(true)}
+        />
       ) : null}
       {video ? (
         <View style={styles.badge} pointerEvents="none">
@@ -82,21 +96,7 @@ function Tile({ file, client, size, onOpen }: { file: DriveFile; client: PocketC
       ) : null}
     </Pressable>
   )
-}
-
-/** Grey tiles shown before the first list arrives. */
-export function GridSkeleton() {
-  const { width } = useWindowDimensions()
-  const size = (width - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS
-  return (
-    <View style={styles.skeleton}>
-      <View style={styles.skeletonHeader} />
-      {Array.from({ length: 12 }, (_, i) => (
-        <View key={i} style={[styles.tile, { width: size, height: size, marginBottom: GRID_GAP }]} />
-      ))}
-    </View>
-  )
-}
+})
 
 const styles = StyleSheet.create({
   header: { fontFamily: fonts.bodyStrong, fontSize: 15, color: colors.ink, paddingHorizontal: 14, paddingTop: 18, paddingBottom: 10 },
@@ -111,6 +111,4 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   badgeText: { fontFamily: fonts.bodyStrong, fontSize: 12, color: '#fff', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 3 },
-  skeleton: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP },
-  skeletonHeader: { width: 120, height: 14, borderRadius: 7, backgroundColor: colors.well, margin: 14, flexBasis: '100%', maxWidth: 120 },
 })
