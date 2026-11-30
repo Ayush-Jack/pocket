@@ -15,6 +15,10 @@ function testApp(mode: AppContext['mode']): AppContext {
     authWorkerUrl: '',
     devices: {} as AppContext['devices'],
     folders: {} as AppContext['folders'],
+    profiles: {} as AppContext['profiles'],
+    processAvatar: async () => {
+      throw new Error('unused')
+    },
   }
 }
 

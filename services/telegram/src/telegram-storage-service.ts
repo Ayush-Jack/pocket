@@ -10,6 +10,7 @@ import {
   type TelegramAuthHandlers,
   type TelegramStorageService,
   type TelegramUserIdentity,
+  type SavedFilesScan,
   type UploadedTelegramFile,
 } from '@telegram-drive/types'
 import {
@@ -23,6 +24,7 @@ import { chooseDeleteRevoke, isMessageMissing } from './deleted-message'
 import { readCompletedLocalFile, readLatestTestUpload } from './downloaded-file'
 import { toTelegramUserIdentity } from './identity'
 import { log } from './logger'
+import { scanHistory, type HistoryScanResult } from './history-scan'
 import { readSavedMessagesChat } from './saved-messages'
 import { loadTdlib } from './tdlib-runtime'
 import { assertLocalUploadPath, readDocumentFileId, readPendingMessageId, readUploadedDocument } from './uploaded-file'
@@ -39,12 +41,18 @@ export interface TelegramClientOptions {
 type TdlibClient = ReturnType<typeof tdl.createClient>
 
 const START_TIMEOUT_MS = 45_000
+const FULL_SCAN_INTERVAL_MS = 5 * 60 * 1000
+/** Whole chat: up to 20,000 messages or 20 s, whichever comes first. */
+const FULL_SCAN = { pageSize: 100, maxPages: 200, budgetMs: 20_000 }
+/** Newest 400 messages, the window the list used to read on every call. */
+const QUICK_SCAN = { pageSize: 50, maxPages: 8, budgetMs: 20_000 }
 
 export class TdlibTelegramStorage implements TelegramStorageService {
   private client: TdlibClient | null = null
   private lastAuthState: AuthorizationStateUpdate | null = null
   private cachedIdentity: TelegramUserIdentity | null = null
   private cachedSavedChat: SavedMessagesChat | null = null
+  private lastFullScanAt = 0
   private startupError: AppError | null = null
   private started = false
   private closing: Promise<void> | null = null
@@ -436,7 +444,7 @@ export class TdlibTelegramStorage implements TelegramStorageService {
     return this.closing
   }
 
-  async listFiles(): Promise<UploadedTelegramFile[]> {
+  async listFiles(): Promise<SavedFilesScan> {
     if (this.lastAuthState?._ !== 'authorizationStateReady') {
       throw new AppError('NOT_AUTHORIZED', 'Telegram authorization is not complete.')
     }
@@ -444,52 +452,43 @@ export class TdlibTelegramStorage implements TelegramStorageService {
     const chatId = requireSafeInteger(saved.chatId, 'DOWNLOAD_FAILED', 'Saved Messages could not be opened.')
     const client = this.requireClient()
 
-    const byMessageId = new Map<string, UploadedTelegramFile>()
-    let fromMessageId = 0
+    // A full scan (needed to notice files deleted in Telegram) runs at most every few minutes per
+    // session; in between, only the newest messages are read, which is enough to pick up new files.
+    const full = Date.now() - this.lastFullScanAt >= FULL_SCAN_INTERVAL_MS
+    if (full) this.lastFullScanAt = Date.now()
 
-    for (let page = 0; page < 8; page += 1) {
-      let history: unknown
-      try {
-        history = await client.invoke({
-          _: 'getChatHistory',
-          chat_id: chatId,
-          from_message_id: fromMessageId,
-          offset: 0,
-          limit: 50,
-          only_local: false,
-        })
-      } catch {
-        break
-      }
-
-      const messages =
-        history && typeof history === 'object' && Array.isArray((history as Record<string, unknown>).messages)
-          ? ((history as Record<string, unknown>).messages as unknown[])
-          : []
-      if (messages.length === 0) break
-
-      let oldestId = 0
-      for (const message of messages) {
-        if (!message || typeof message !== 'object') continue
-        const rawId = (message as Record<string, unknown>).id
-        if (typeof rawId === 'number' && Number.isSafeInteger(rawId)) {
-          oldestId = rawId
-        }
-        try {
-          const doc = readUploadedDocument(saved.chatId, message)
-          if (doc.name && doc.size > 0 && !byMessageId.has(doc.messageId)) {
-            byMessageId.set(doc.messageId, doc)
-          }
-        } catch {
-          // Non-document messages or pending messages in Saved Messages are ignored.
-        }
-      }
-
-      if (!oldestId || oldestId === fromMessageId) break
-      fromMessageId = oldestId
+    let scan: HistoryScanResult
+    try {
+      scan = await scanHistory(
+        (fromMessageId, limit) =>
+          client.invoke({
+            _: 'getChatHistory',
+            chat_id: chatId,
+            from_message_id: fromMessageId,
+            offset: 0,
+            limit,
+            only_local: false,
+          }),
+        full ? FULL_SCAN : QUICK_SCAN,
+      )
+    } catch (error) {
+      log('error', 'telegram.listFiles', { code: toSafeError(error).code })
+      throw new AppError('SYNC_FAILED', 'Saved Messages could not be read.')
     }
 
-    return [...byMessageId.values()]
+    const byMessageId = new Map<string, UploadedTelegramFile>()
+    for (const message of scan.messages) {
+      try {
+        const doc = readUploadedDocument(saved.chatId, message)
+        if (doc.name && doc.size > 0 && !byMessageId.has(doc.messageId)) {
+          byMessageId.set(doc.messageId, doc)
+        }
+      } catch {
+        // Non-document messages or pending messages in Saved Messages are ignored.
+      }
+    }
+
+    return { files: [...byMessageId.values()], complete: scan.complete }
   }
 
   uploadFile(localPath: string): Promise<UploadedTelegramFile> {

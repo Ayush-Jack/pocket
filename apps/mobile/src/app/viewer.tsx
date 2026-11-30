@@ -18,7 +18,8 @@ import { dateTime } from '../lib/timeline'
 import { useVideoThumbnail } from '../lib/video-thumbnail'
 import { usePocket } from '../state/pocket'
 import { useFileActions } from '../state/use-file-actions'
-import { colors, fonts } from '../theme'
+import { fonts, type Theme } from '../theme'
+import { useStyles } from '../state/theme'
 
 const STRIP_SIZE = 46
 const STRIP_GAP = 4
@@ -31,6 +32,7 @@ function close() {
 
 /** Full-screen pager: swipe sideways for neighbours, pinch/double-tap to zoom, swipe down to close. */
 export default function Viewer() {
+  const styles = useStyles(makeStyles)
   const params = useLocalSearchParams<{ id: string; view?: string; q?: string }>()
   const view = toView(params.view)
   const { client, drive } = usePocket()
@@ -221,6 +223,7 @@ function ActiveVideo({ file, client, width, height }: { file: DriveFile; client:
 }
 
 function StripThumb({ file, client, active, onPress }: { file: DriveFile; client: PocketClient; active: boolean; onPress: () => void }) {
+  const styles = useStyles(makeStyles)
   const video = file.mimeType.startsWith('video/')
   const preview = useVideoThumbnail(client, file.id, video)
   const source = video ? preview?.thumbnail : { uri: client.fileUrl(file.id, 'preview'), headers: client.authHeaders() }
@@ -232,6 +235,7 @@ function StripThumb({ file, client, active, onPress }: { file: DriveFile; client
 }
 
 function ChromeButton({ name, label, onPress }: { name: keyof typeof MaterialIcons.glyphMap; label: string; onPress: () => void }) {
+  const styles = useStyles(makeStyles)
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={6} style={({ pressed }) => [styles.chromeButton, pressed && styles.pressed]}>
       <MaterialIcons name={name} size={24} color="#fff" />
@@ -240,6 +244,7 @@ function ChromeButton({ name, label, onPress }: { name: keyof typeof MaterialIco
 }
 
 function Action({ icon, label, onPress, disabled }: { icon: keyof typeof MaterialIcons.glyphMap; label: string; onPress: () => void; disabled?: boolean }) {
+  const styles = useStyles(makeStyles)
   return (
     <Pressable
       accessibilityRole="button"
@@ -254,35 +259,36 @@ function Action({ icon, label, onPress, disabled }: { icon: keyof typeof Materia
   )
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: 'transparent' },
-  black: { backgroundColor: '#000' },
-  fill: { flex: 1 },
-  center: { alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: '#000' },
-  missing: { fontFamily: fonts.body, fontSize: 15, color: '#fff' },
-  missingButton: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.15)' },
-  top: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 6,
-    paddingBottom: 8,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-  titleBox: { flex: 1, minWidth: 0, paddingHorizontal: 6 },
-  title: { fontFamily: fonts.bodyStrong, fontSize: 16, color: '#fff' },
-  subtitle: { fontFamily: fonts.body, fontSize: 12, color: 'rgba(255,255,255,0.75)' },
-  chromeButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: 0.55 },
-  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 10, gap: 10, backgroundColor: 'rgba(0,0,0,0.35)' },
-  strip: { paddingHorizontal: 12 },
-  thumb: { width: STRIP_SIZE, height: STRIP_SIZE, marginRight: STRIP_GAP, borderRadius: 6, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.12)', opacity: 0.6 },
-  thumbActive: { opacity: 1, borderWidth: 2, borderColor: colors.accent },
-  actions: { flexDirection: 'row', justifyContent: 'space-around' },
-  action: { alignItems: 'center', gap: 4, minWidth: 72, paddingVertical: 4 },
-  actionText: { fontFamily: fonts.bodyMedium, fontSize: 12, color: '#fff' },
-  message: { fontFamily: fonts.body, fontSize: 12, color: 'rgba(255,255,255,0.85)', textAlign: 'center', paddingHorizontal: 16 },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: 'transparent' },
+    black: { backgroundColor: '#000' },
+    fill: { flex: 1 },
+    center: { alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: '#000' },
+    missing: { fontFamily: fonts.body, fontSize: 15, color: '#fff' },
+    missingButton: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.15)' },
+    top: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 6,
+      paddingBottom: 8,
+      backgroundColor: 'rgba(0,0,0,0.35)',
+    },
+    titleBox: { flex: 1, minWidth: 0, paddingHorizontal: 6 },
+    title: { fontFamily: fonts.bodyStrong, fontSize: 16, color: '#fff' },
+    subtitle: { fontFamily: fonts.body, fontSize: 12, color: 'rgba(255,255,255,0.75)' },
+    chromeButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+    pressed: { opacity: 0.55 },
+    bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 10, gap: 10, backgroundColor: 'rgba(0,0,0,0.35)' },
+    strip: { paddingHorizontal: 12 },
+    thumb: { width: STRIP_SIZE, height: STRIP_SIZE, marginRight: STRIP_GAP, borderRadius: 6, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.12)', opacity: 0.6 },
+    thumbActive: { opacity: 1, borderWidth: 2, borderColor: colors.accent },
+    actions: { flexDirection: 'row', justifyContent: 'space-around' },
+    action: { alignItems: 'center', gap: 4, minWidth: 72, paddingVertical: 4 },
+    actionText: { fontFamily: fonts.bodyMedium, fontSize: 12, color: '#fff' },
+    message: { fontFamily: fonts.body, fontSize: 12, color: 'rgba(255,255,255,0.85)', textAlign: 'center', paddingHorizontal: 16 },
+  })

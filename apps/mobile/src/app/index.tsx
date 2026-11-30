@@ -4,10 +4,13 @@ import { StyleSheet, Text, View } from 'react-native'
 import { BootLoader } from '../components/boot-loader'
 import { sharedCount } from '../lib/share-inbox'
 import { usePocket } from '../state/pocket'
-import { colors, text } from '../theme'
+import { type Theme } from '../theme'
+import { useStyles, useTheme } from '../state/theme'
 
 /** Decides where to start: the drive when this device is signed in, else sign-in. */
 export default function Index() {
+  const styles = useStyles(makeStyles)
+  const { text } = useTheme()
   const { client, configError } = usePocket()
   const [target, setTarget] = useState<'/photos' | '/create' | '/login' | null>(null)
 
@@ -37,6 +40,7 @@ export default function Index() {
   return <BootLoader />
 }
 
-const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: colors.field },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: colors.field },
+  })

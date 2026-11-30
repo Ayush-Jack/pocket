@@ -27,6 +27,12 @@ export interface UploadedTelegramFile {
   size: number
 }
 
+/** Documents found in Saved Messages. `complete` is true only when the whole chat was read. */
+export interface SavedFilesScan {
+  files: UploadedTelegramFile[]
+  complete: boolean
+}
+
 export interface DownloadedTelegramFile {
   fileId: string
   size: number
@@ -91,7 +97,7 @@ export interface TelegramStorageService {
   submitRegistration(firstName: string, lastName: string): Promise<void>
   logOut(): Promise<void>
   close(): Promise<void>
-  listFiles(): Promise<UploadedTelegramFile[]>
+  listFiles(): Promise<SavedFilesScan>
   uploadFile(localPath: string): Promise<UploadedTelegramFile>
   downloadFile(fileId: string): Promise<DownloadedTelegramFile>
   downloadSavedDocument(messageId: string, remoteId?: string | null): Promise<LocalTelegramFile>

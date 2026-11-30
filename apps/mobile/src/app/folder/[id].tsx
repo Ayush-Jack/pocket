@@ -1,5 +1,4 @@
 import { router, useLocalSearchParams } from 'expo-router'
-import { StatusBar } from 'expo-status-bar'
 import { useState } from 'react'
 import { Alert, Platform, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -10,7 +9,8 @@ import { Notice, PillButton } from '../../components/ui'
 import { filesInFolder } from '../../lib/folders'
 import { impact } from '../../lib/haptics'
 import { usePocket } from '../../state/pocket'
-import { colors, text } from '../../theme'
+import { type Theme } from '../../theme'
+import { useStyles, useTheme, ThemeStatusBar } from '../../state/theme'
 
 function confirmFolderDelete(name: string, count: number): Promise<boolean> {
   const note = `${count > 0 ? `Its ${count === 1 ? 'file moves' : `${count} files move`} back to My Drive. ` : ''}Nothing is deleted from Telegram.`
@@ -25,6 +25,8 @@ function confirmFolderDelete(name: string, count: number): Promise<boolean> {
 
 /** One folder: its files, upload straight into it, rename and delete. */
 export default function FolderScreen() {
+  const styles = useStyles(makeStyles)
+  const { colors, text } = useTheme()
   const { id } = useLocalSearchParams<{ id: string }>()
   const insets = useSafeAreaInsets()
   const { client, drive, folders, loadingDrive, refresh } = usePocket()
@@ -79,7 +81,7 @@ export default function FolderScreen() {
 
   return (
     <View style={styles.root}>
-      <StatusBar style="dark" />
+      <ThemeStatusBar />
       <SubHeader
         title={folder.name}
         right={
@@ -105,8 +107,9 @@ export default function FolderScreen() {
   )
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.clay },
-  header: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12, gap: 12 },
-  message: { padding: 24, textAlign: 'center' },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.clay },
+    header: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12, gap: 12 },
+    message: { padding: 24, textAlign: 'center' },
+  })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import gsap from 'gsap'
@@ -21,7 +21,8 @@ const bottomLinks = [
   { href: '/settings', label: 'Settings', tint: 'var(--accent)' },
 ]
 
-export function Sidebar() {
+/** profile: the signed-in user's avatar link, streamed in by the layout. */
+export function Sidebar({ profile }: { profile?: ReactNode }) {
   const pathname = usePathname()
   const search = useSearchParams().toString()
   const [open, setOpen] = useState(false)
@@ -52,6 +53,7 @@ export function Sidebar() {
           <p className="font-[family-name:var(--font-mono)] text-[11px] text-[var(--muted)] sm:text-xs">Your Files. Your Space</p>
           <p className="font-[family-name:var(--font-display)] text-2xl font-medium leading-none sm:text-3xl">Pocket</p>
         </div>
+        {profile}
         <button
           type="button"
           className="clay-press flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--clay)] lg:hidden"

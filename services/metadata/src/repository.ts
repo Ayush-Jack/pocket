@@ -165,6 +165,7 @@ export async function syncSavedMessagesFiles(
   userId: string,
   folderId: string,
   remoteFiles: RemoteSavedFile[],
+  scan: { complete: boolean },
 ): Promise<void> {
   const existing = await prisma.file.findMany({
     where: { userId },
@@ -191,7 +192,8 @@ export async function syncSavedMessagesFiles(
   const liveSignatures = new Set(liveDocs.map((doc) => fileSignature(doc.name, doc.size)))
 
   // 1. Mark DB records as DELETED if they were deleted directly in Telegram Saved Messages,
-  //    and collapse duplicate active rows for the same file.
+  //    and collapse duplicate active rows for the same file. Absence only counts after a
+  //    complete scan: a partial scan never saw older messages, so it can't prove they are gone.
   const keptActiveSignature = new Set<string>()
   const keptActiveMessageId = new Set<string>()
   const idsToDelete: string[] = []
@@ -205,7 +207,7 @@ export async function syncSavedMessagesFiles(
       liveSignatures.has(sig)
 
     if (!existsInTelegram) {
-      idsToDelete.push(row.id)
+      if (scan.complete) idsToDelete.push(row.id)
       continue
     }
 
@@ -234,9 +236,13 @@ export async function syncSavedMessagesFiles(
       .map((row) => row.telegramRemoteId)
       .filter((id): id is string => typeof id === 'string' && id.length > 0),
   )
-  const deletedMessageIds = new Set(
-    existing.filter((row) => row.status === 'DELETED').map((row) => row.telegramMessageId),
-  )
+  // Newest first, so a message id with several deleted rows restores the latest one.
+  const deletedByMessageId = new Map<string, (typeof existing)[number]>()
+  for (const row of existing) {
+    if (row.status === 'DELETED' && !deletedByMessageId.has(row.telegramMessageId)) {
+      deletedByMessageId.set(row.telegramMessageId, row)
+    }
+  }
 
   const seenLiveUnique = new Set<string>()
   for (const doc of [...liveDocs].reverse()) {
@@ -244,8 +250,6 @@ export async function syncSavedMessagesFiles(
     const dedupeKey = doc.uniqueId ? `u:${doc.uniqueId}` : `s:${sig}`
     if (seenLiveUnique.has(dedupeKey)) continue
     seenLiveUnique.add(dedupeKey)
-
-    if (deletedMessageIds.has(doc.messageId)) continue
 
     const matched = byMessageId.get(doc.messageId) ?? bySignature.get(sig)
     if (matched) {
@@ -267,6 +271,27 @@ export async function syncSavedMessagesFiles(
     }
 
     if (doc.remoteId && knownRemoteIds.has(doc.remoteId)) continue
+
+    // The exact message is still in Saved Messages, so the row was marked DELETED by an earlier
+    // sync, not by a Pocket delete (which deletes the Telegram message first, and message ids
+    // are never reused). Restore it, keeping its folder.
+    const wronglyDeleted = deletedByMessageId.get(doc.messageId)
+    if (wronglyDeleted) {
+      await prisma.file.update({
+        where: { id: wronglyDeleted.id },
+        data: {
+          status: 'UPLOADED',
+          name: doc.name,
+          ...(doc.remoteId ? { telegramRemoteId: doc.remoteId } : {}),
+        },
+      })
+      const restored = { ...wronglyDeleted, name: doc.name, status: 'UPLOADED' as const }
+      deletedByMessageId.delete(doc.messageId)
+      byMessageId.set(doc.messageId, restored)
+      bySignature.set(sig, restored)
+      if (doc.remoteId) knownRemoteIds.add(doc.remoteId)
+      continue
+    }
 
     const created = await createUploadedFile(prisma, userId, folderId, {
       name: doc.name,
@@ -562,4 +587,81 @@ export async function listFolderFiles(prisma: PrismaClient, userId: string, fold
     orderBy: { createdAt: 'desc' },
   })
   return files.map(toPublicFile)
+}
+
+export interface StoredProfile {
+  firstName: string
+  lastName: string | null
+  displayName: string | null
+  avatarEmoji: string | null
+  hasAvatarImage: boolean
+  updatedAt: Date | null
+}
+
+export interface StoredAvatarImage {
+  bytes: Uint8Array
+  mimeType: string
+  updatedAt: Date
+}
+
+/** The user's Telegram name plus whatever they picked in Pocket. Never loads the avatar bytes. */
+export async function getUserProfile(prisma: PrismaClient, userId: string): Promise<StoredProfile | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      firstName: true,
+      lastName: true,
+      profile: { select: { displayName: true, avatarEmoji: true, avatarMimeType: true, updatedAt: true } },
+    },
+  })
+  if (!user) return null
+  return {
+    firstName: user.firstName,
+    lastName: user.lastName,
+    displayName: user.profile?.displayName ?? null,
+    avatarEmoji: user.profile?.avatarEmoji ?? null,
+    hasAvatarImage: Boolean(user.profile?.avatarMimeType),
+    updatedAt: user.profile?.updatedAt ?? null,
+  }
+}
+
+export interface ProfileChanges {
+  /** undefined leaves it; null resets to the Telegram name. */
+  displayName?: string | null
+  /** undefined leaves it; a value replaces any photo; null clears the emoji. */
+  avatarEmoji?: string | null
+}
+
+export async function updateUserProfile(prisma: PrismaClient, userId: string, changes: ProfileChanges): Promise<void> {
+  const data: { displayName?: string | null; avatarEmoji?: string | null; avatarImage?: null; avatarMimeType?: null } = {}
+  if (changes.displayName !== undefined) data.displayName = changes.displayName
+  if (changes.avatarEmoji !== undefined) data.avatarEmoji = changes.avatarEmoji
+  if (changes.avatarEmoji) {
+    data.avatarImage = null
+    data.avatarMimeType = null
+  }
+  await prisma.userProfile.upsert({ where: { userId }, create: { userId, ...data }, update: data })
+}
+
+/** Stores a processed avatar photo and drops any emoji. */
+export async function setUserAvatarImage(prisma: PrismaClient, userId: string, bytes: Uint8Array, mimeType: string): Promise<void> {
+  const data = { avatarImage: Buffer.from(bytes), avatarMimeType: mimeType, avatarEmoji: null }
+  await prisma.userProfile.upsert({ where: { userId }, create: { userId, ...data }, update: data })
+}
+
+/** Back to the default initials avatar. */
+export async function clearUserAvatar(prisma: PrismaClient, userId: string): Promise<void> {
+  await prisma.userProfile.updateMany({
+    where: { userId },
+    data: { avatarImage: null, avatarMimeType: null, avatarEmoji: null },
+  })
+}
+
+export async function getUserAvatarImage(prisma: PrismaClient, userId: string): Promise<StoredAvatarImage | null> {
+  const profile = await prisma.userProfile.findUnique({
+    where: { userId },
+    select: { avatarImage: true, avatarMimeType: true, updatedAt: true },
+  })
+  if (!profile?.avatarImage || !profile.avatarMimeType) return null
+  return { bytes: profile.avatarImage, mimeType: profile.avatarMimeType, updatedAt: profile.updatedAt }
 }

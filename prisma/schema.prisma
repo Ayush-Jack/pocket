@@ -21,6 +21,20 @@ model User {
   uploadJobs     UploadJob[]
   downloadJobs   DownloadJob[]
   syncState      SyncState?
+  profile        UserProfile?
+}
+
+/// Name and avatar the user picks in Pocket. Kept out of User so ordinary user queries never
+/// load the avatar bytes. avatarEmoji and avatarImage are never both set.
+model UserProfile {
+  userId         String   @id
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName    String?
+  avatarEmoji    String?
+  /// Square JPEG, at most 256x256 and about 100 KB, made by the API from the uploaded photo.
+  avatarImage    Bytes?
+  avatarMimeType String?
+  updatedAt      DateTime @updatedAt
 }
 
 model TelegramSession {

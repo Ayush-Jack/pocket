@@ -1,7 +1,8 @@
 import { Image } from 'expo-image'
 import type { ReactNode } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
-import { clay, colors, fonts, text } from '../theme'
+import { fonts, type Theme } from '../theme'
+import { useStyles, useTheme } from '../state/theme'
 
 const logo = require('../../assets/logo.png')
 
@@ -10,11 +11,15 @@ export function Logo({ size = 48 }: { size?: number }) {
 }
 
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const styles = useStyles(makeStyles)
+  const { clay } = useTheme()
   return <View style={[clay.card, styles.card, style]}>{children}</View>
 }
 
 /** Logo + "Your Files. Your Space" + title, the header used on every web screen. */
 export function BrandHeader({ title, right }: { title: string; right?: ReactNode }) {
+  const styles = useStyles(makeStyles)
+  const { text } = useTheme()
   return (
     <View style={styles.brand}>
       <Logo size={48} />
@@ -32,7 +37,7 @@ export function BrandHeader({ title, right }: { title: string; right?: ReactNode
 export function PillButton({
   label,
   onPress,
-  tint = colors.clay,
+  tint,
   disabled,
   busy,
   mono,
@@ -50,6 +55,8 @@ export function PillButton({
   style?: StyleProp<ViewStyle>
   accessibilityLabel?: string
 }) {
+  const styles = useStyles(makeStyles)
+  const { clay, colors } = useTheme()
   return (
     <Pressable
       accessibilityRole="button"
@@ -60,7 +67,7 @@ export function PillButton({
       style={({ pressed }) => [
         clay.pill,
         styles.pill,
-        { backgroundColor: tint, opacity: disabled ? 0.6 : 1 },
+        { backgroundColor: tint ?? colors.clay, opacity: disabled ? 0.6 : 1 },
         pressed && !disabled ? [clay.press, styles.pressed] : null,
         style,
       ]}
@@ -71,15 +78,18 @@ export function PillButton({
   )
 }
 
-export function Chip({ label, tint = colors.field }: { label: string; tint?: string }) {
+export function Chip({ label, tint }: { label: string; tint?: string }) {
+  const styles = useStyles(makeStyles)
+  const { clay, colors, text } = useTheme()
   return (
-    <View style={[clay.pill, styles.chip, { backgroundColor: tint }]}>
+    <View style={[clay.pill, styles.chip, { backgroundColor: tint ?? colors.field }]}>
       <Text style={text.mono}>{label}</Text>
     </View>
   )
 }
 
 export function Notice({ message }: { message: string | null | undefined }) {
+  const { text } = useTheme()
   if (!message) return null
   return (
     <Text style={text.small} accessibilityRole="alert" accessibilityLiveRegion="polite">
@@ -88,14 +98,15 @@ export function Notice({ message }: { message: string | null | undefined }) {
   )
 }
 
-const styles = StyleSheet.create({
-  card: { padding: 18, gap: 14 },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  brandText: { flex: 1, minWidth: 0 },
-  pill: { paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'center', minHeight: 44 },
-  pressed: { transform: [{ translateY: 1 }, { scale: 0.985 }] },
-  pillText: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.ink },
-  pillMono: { fontFamily: fonts.monoMedium, fontSize: 12 },
-  spinner: { marginRight: 8 },
-  chip: { paddingHorizontal: 12, paddingVertical: 6 },
-})
+const makeStyles = ({ colors }: Theme) =>
+  StyleSheet.create({
+    card: { padding: 18, gap: 14 },
+    brand: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    brandText: { flex: 1, minWidth: 0 },
+    pill: { paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'center', minHeight: 44 },
+    pressed: { transform: [{ translateY: 1 }, { scale: 0.985 }] },
+    pillText: { fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.ink },
+    pillMono: { fontFamily: fonts.monoMedium, fontSize: 12 },
+    spinner: { marginRight: 8 },
+    chip: { paddingHorizontal: 12, paddingVertical: 6 },
+  })

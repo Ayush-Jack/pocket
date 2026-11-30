@@ -6,6 +6,7 @@ import {
   createPocketClient,
   isSignedOutResponse,
   normalizeBaseUrl,
+  parseProfileResult,
   parseUploadResult,
   promptFor,
 } from './api'
@@ -314,5 +315,40 @@ describe('parseUploadResult', () => {
       ok: false,
       message: 'Authorization is required.',
     })
+  })
+})
+
+describe('profile', () => {
+  const profile = { name: 'Jack', displayName: 'Jack', telegramName: 'Ayush S', initials: 'J', avatar: 'emoji', avatarEmoji: '🦊', avatarVersion: '7' }
+
+  it('reads and patches the profile with the device token', async () => {
+    const f = fakeFetch(ok({ ok: true, profile }), ok({ ok: true, profile: { ...profile, displayName: null } }))
+    const { c } = setup(f)
+    expect(await c.profile()).toEqual({ ok: true, data: profile })
+    const [url0, init0] = call(f, 0)
+    expect(url0).toBe('https://api.pocket.example.com/api/profile')
+    expect((init0.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`)
+    expect((await c.updateProfile({ displayName: null })).data?.displayName).toBeNull()
+    const [, init1] = call(f, 1)
+    expect(init1.method).toBe('PATCH')
+    expect(init1.body).toBe(JSON.stringify({ displayName: null }))
+  })
+
+  it('turns an old gateway (no profile route) into a friendly error', async () => {
+    const f = fakeFetch({ status: 404, body: { ok: false, code: 'NOT_FOUND', message: 'Not found.' } })
+    const { c } = setup(f)
+    expect(await c.profile()).toEqual({ ok: false, message: 'Not found.' })
+  })
+
+  it('builds the photo upload and photo URLs', () => {
+    const { c } = setup(fakeFetch(ok({})))
+    expect(c.avatarUploadRequest('image/png')).toEqual({
+      url: 'https://api.pocket.example.com/api/profile/avatar',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'image/png' },
+    })
+    expect(c.avatarUrl('7')).toBe('https://api.pocket.example.com/api/profile/avatar?v=7')
+    expect(parseProfileResult(200, JSON.stringify({ ok: true, profile }))).toEqual({ ok: true, data: profile })
+    expect(parseProfileResult(413, '')).toEqual({ ok: false, message: 'Use a photo under 5 MB.' })
+    expect(parseProfileResult(400, JSON.stringify({ ok: false, message: 'Upload a JPEG, PNG, WebP or GIF photo.' })).message).toContain('JPEG')
   })
 })
