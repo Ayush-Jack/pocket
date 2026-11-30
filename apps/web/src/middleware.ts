@@ -14,5 +14,5 @@ export function middleware(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ['/login', '/session', '/drive', '/drive/:path*', '/settings', '/developer', '/files/:path*'],
+  matcher: ['/login', '/session', '/drive', '/drive/:path*', '/settings', '/settings/:path*', '/profile/:path*', '/developer', '/files/:path*'],
 }
