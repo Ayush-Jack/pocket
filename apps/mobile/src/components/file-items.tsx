@@ -1,6 +1,7 @@
 import { Image } from 'expo-image'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PocketClient } from '../lib/api'
+import { useVideoThumbnail } from '../lib/video-thumbnail'
 import { fileExt, formatSize, type DriveFile, type DriveView } from '../lib/files'
 import { clay, colors, fonts, text } from '../theme'
 import { Chip, Notice, PillButton } from './ui'
@@ -15,9 +16,12 @@ export function cardTint(mimeType: string, view: DriveView): string {
 /** Photo/video tile like the web masonry card; opens the viewer. */
 export function MediaTile({ file, client, onOpen }: { file: DriveFile; client: PocketClient; onOpen: () => void }) {
   const video = file.mimeType.startsWith('video/')
+  const thumbnail = useVideoThumbnail(client, file.id, video)
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`Open ${file.name}`} onPress={onOpen} style={[clay.card, styles.tile]}>
-      {video ? (
+      {video && thumbnail ? (
+        <Image source={thumbnail} style={styles.media} contentFit="cover" transition={200} accessibilityLabel={file.name} />
+      ) : video ? (
         <View style={[styles.media, styles.videoFace, { backgroundColor: colors.mint }]}>
           <Text style={styles.ext}>{fileExt(file.name)}</Text>
         </View>
