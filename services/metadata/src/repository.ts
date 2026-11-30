@@ -588,3 +588,80 @@ export async function listFolderFiles(prisma: PrismaClient, userId: string, fold
   })
   return files.map(toPublicFile)
 }
+
+export interface StoredProfile {
+  firstName: string
+  lastName: string | null
+  displayName: string | null
+  avatarEmoji: string | null
+  hasAvatarImage: boolean
+  updatedAt: Date | null
+}
+
+export interface StoredAvatarImage {
+  bytes: Uint8Array
+  mimeType: string
+  updatedAt: Date
+}
+
+/** The user's Telegram name plus whatever they picked in Pocket. Never loads the avatar bytes. */
+export async function getUserProfile(prisma: PrismaClient, userId: string): Promise<StoredProfile | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      firstName: true,
+      lastName: true,
+      profile: { select: { displayName: true, avatarEmoji: true, avatarMimeType: true, updatedAt: true } },
+    },
+  })
+  if (!user) return null
+  return {
+    firstName: user.firstName,
+    lastName: user.lastName,
+    displayName: user.profile?.displayName ?? null,
+    avatarEmoji: user.profile?.avatarEmoji ?? null,
+    hasAvatarImage: Boolean(user.profile?.avatarMimeType),
+    updatedAt: user.profile?.updatedAt ?? null,
+  }
+}
+
+export interface ProfileChanges {
+  /** undefined leaves it; null resets to the Telegram name. */
+  displayName?: string | null
+  /** undefined leaves it; a value replaces any photo; null clears the emoji. */
+  avatarEmoji?: string | null
+}
+
+export async function updateUserProfile(prisma: PrismaClient, userId: string, changes: ProfileChanges): Promise<void> {
+  const data: { displayName?: string | null; avatarEmoji?: string | null; avatarImage?: null; avatarMimeType?: null } = {}
+  if (changes.displayName !== undefined) data.displayName = changes.displayName
+  if (changes.avatarEmoji !== undefined) data.avatarEmoji = changes.avatarEmoji
+  if (changes.avatarEmoji) {
+    data.avatarImage = null
+    data.avatarMimeType = null
+  }
+  await prisma.userProfile.upsert({ where: { userId }, create: { userId, ...data }, update: data })
+}
+
+/** Stores a processed avatar photo and drops any emoji. */
+export async function setUserAvatarImage(prisma: PrismaClient, userId: string, bytes: Uint8Array, mimeType: string): Promise<void> {
+  const data = { avatarImage: Buffer.from(bytes), avatarMimeType: mimeType, avatarEmoji: null }
+  await prisma.userProfile.upsert({ where: { userId }, create: { userId, ...data }, update: data })
+}
+
+/** Back to the default initials avatar. */
+export async function clearUserAvatar(prisma: PrismaClient, userId: string): Promise<void> {
+  await prisma.userProfile.updateMany({
+    where: { userId },
+    data: { avatarImage: null, avatarMimeType: null, avatarEmoji: null },
+  })
+}
+
+export async function getUserAvatarImage(prisma: PrismaClient, userId: string): Promise<StoredAvatarImage | null> {
+  const profile = await prisma.userProfile.findUnique({
+    where: { userId },
+    select: { avatarImage: true, avatarMimeType: true, updatedAt: true },
+  })
+  if (!profile?.avatarImage || !profile.avatarMimeType) return null
+  return { bytes: profile.avatarImage, mimeType: profile.avatarMimeType, updatedAt: profile.updatedAt }
+}

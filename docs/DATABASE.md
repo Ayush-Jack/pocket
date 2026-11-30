@@ -94,6 +94,19 @@ user can have many live sessions).
 ### `DownloadJob` — **unused** (same shape as `UploadJob`; no code writes it)
 ### `SyncState` — **unused** (`userId` unique, `lastSyncedAt`, `lastErrorCode`, `cursor`; reserved for change-feed sync)
 
+### `UserProfile` — the name and avatar a user picked in Pocket (0 or 1 per user)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `userId` | text | no | PK and FK → `User.id` |
+| `displayName` | text | yes | 1–40 chars; `null` = show the Telegram name |
+| `avatarEmoji` | text | yes | One emoji; `null` when a photo is set |
+| `avatarImage` | bytea | yes | Square JPEG, 256×256, ≤ 100 KB, metadata stripped (made by the API) |
+| `avatarMimeType` | text | yes | `image/jpeg` when `avatarImage` is set |
+| `updatedAt` | timestamp | no | Clients use it (as `avatarVersion`) to refresh a cached photo |
+
+A separate table so ordinary `User` queries never load the photo bytes. Photos live in Postgres
+because they are tiny after resizing and this needs no extra (paid) storage service.
+
 ### `Device` — one row per mobile app install
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -120,6 +133,7 @@ user can have many live sessions).
 | `UploadJob.fileId` / `.userId` | `File.id` / `User.id` | Cascade |
 | `DownloadJob.fileId` / `.userId` | `File.id` / `User.id` | Cascade |
 | `SyncState.userId` | `User.id` | Cascade |
+| `UserProfile.userId` | `User.id` | Cascade |
 
 ## 4. Relationships (ER diagram)
 
@@ -131,6 +145,7 @@ erDiagram
   User ||--o{ UploadJob : has
   User ||--o{ DownloadJob : "has (unused)"
   User ||--o| SyncState : "has (unused)"
+  User ||--o| UserProfile : "has (0..1)"
   Folder ||--o{ Folder : "parent of"
   Folder |o--o{ File : contains
   File ||--o{ UploadJob : "uploaded by"
@@ -142,6 +157,12 @@ erDiagram
     string username
     string firstName
     string lastName
+  }
+  UserProfile {
+    string userId PK,FK
+    string displayName
+    string avatarEmoji
+    bytes avatarImage
   }
   TelegramSession {
     string id PK
@@ -216,6 +237,7 @@ erDiagram
 | File size ≤ 2000 MiB | API (`MAX_UPLOAD_BYTES`) |
 | Token hash / session id unique | DB unique |
 | Device name 1–64, platform ios/android | API (`device-tokens.ts`) |
+| Display name 1–40, one emoji, photo type/size, emoji xor photo | API (`profile.ts`, `avatar-image.ts`, repository) |
 | No file contents in DB | `buildFileReference` guard |
 
 ## 6. Indexes (and the queries they serve)
@@ -241,18 +263,18 @@ Query patterns **without** a dedicated index (fine at current scale, revisit whe
 - Every repository function takes `userId` and includes it in `WHERE` (files, folders, moves,
   thumbnails). There is no query by bare `id` for user data.
 - `userId` comes from the server, never from the client: worker → `getCurrentUser()` from
-  TDLib → `User` by `telegramUserId`; gateway folders → worker `GET /api/me`.
+  TDLib → `User` by `telegramUserId`; gateway folders and profile → worker `GET /api/me`.
 - Moves update only rows matching `id IN (...) AND userId AND status <> 'DELETED'`, and the
   target folder must pass `userOwnsFolder`.
 
 ## 8. Row-level security (RLS)
 
 Enabled on all public application tables (`User`, `TelegramSession`, `Folder`, `File`,
-`UploadJob`, `DownloadJob`, `SyncState`, `Device`, `_prisma_migrations`), with no `FORCE`
+`UploadJob`, `DownloadJob`, `SyncState`, `Device`, `UserProfile`, `_prisma_migrations`), with no `FORCE`
 and no policies. The API and worker connect as the table owner, which bypasses RLS unless
 `FORCE ROW LEVEL SECURITY` is set, so backend access is unchanged. The Supabase `anon` and
 `authenticated` roles (Data API) are denied by default. Migration:
-`20261130114800_enable_rls`. `ALTER TABLE ... ENABLE` is idempotent, so a later
+`20261130114800_enable_rls` (`UserProfile`: `20261130120000_add_user_profile`). `ALTER TABLE ... ENABLE` is idempotent, so a later
 `prisma migrate deploy` is harmless. Policies would still be required if a client-side
 Supabase key were ever added to web/mobile.
 

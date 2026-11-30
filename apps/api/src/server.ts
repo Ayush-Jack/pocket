@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { MAX_UPLOAD_BYTES, UPLOAD_DEADLINE_MS } from '@telegram-drive/types'
 import { AppError, createTelegramStorageService } from '@telegram-drive/telegram'
 import {
+  clearUserAvatar,
   createDevice,
   createMetadataClient,
   createUploadedFile,
@@ -16,6 +17,8 @@ import {
   findUserFolderByName,
   getAccount,
   getFileForUser,
+  getUserAvatarImage,
+  getUserProfile,
   listFiles,
   listFolderFiles,
   listUserFolders,
@@ -24,9 +27,11 @@ import {
   renameUserFolder,
   revokeDevice,
   saveSignedInAccount,
+  setUserAvatarImage,
   syncSavedMessagesFiles,
   touchDevice,
   updateFileThumbnail,
+  updateUserProfile,
   userOwnsFolder,
 } from '@telegram-drive/metadata'
 import { DeviceSessions } from './device-sessions'
@@ -40,6 +45,15 @@ import {
 } from './device-tokens'
 import { mimeTypeFor, sanitizeFileName } from './file-name'
 import { handleFolderRequest, isFolderRoute, type FolderAccount, type FolderStore } from './folders'
+import { processAvatar } from './avatar-image'
+import {
+  handleAvatarUpload,
+  handleProfileRequest,
+  isProfileRoute,
+  MAX_AVATAR_UPLOAD_BYTES,
+  type AvatarProcessor,
+  type ProfileStore,
+} from './profile'
 import { isDeviceSessionId, loadEnvFile, readThumbnailRuntimeConfig, repoRoot, sessionRuntimeConfig } from './runtime-config'
 import { ThumbnailCache } from './thumbnail-cache'
 import { drainThumbnailQueue } from './thumbnail-jobs'
@@ -83,9 +97,16 @@ async function main(): Promise<void> {
     moveFiles: (userId, fileIds, folderId) => moveUserFiles(prisma, userId, fileIds, folderId),
     listFiles: (userId, folderId) => listFolderFiles(prisma, userId, folderId),
   }
+  const profiles: ProfileStore = {
+    get: (userId) => getUserProfile(prisma, userId),
+    update: (userId, changes) => updateUserProfile(prisma, userId, changes),
+    setImage: (userId, bytes, mimeType) => setUserAvatarImage(prisma, userId, bytes, mimeType),
+    clearAvatar: (userId) => clearUserAvatar(prisma, userId),
+    getImage: (userId) => getUserAvatarImage(prisma, userId),
+  }
 
   const server = createServer((request, response) => {
-    void handleRequest(request, response, { secret, sessions, prisma, thumbnailCache, mode, authWorkerUrl, devices, folders })
+    void handleRequest(request, response, { secret, sessions, prisma, thumbnailCache, mode, authWorkerUrl, devices, folders, profiles, processAvatar })
   })
 
   const shutdown = async () => {
@@ -117,6 +138,8 @@ export interface AppContext {
   authWorkerUrl: string
   devices: DeviceStore
   folders: FolderStore
+  profiles: ProfileStore
+  processAvatar: AvatarProcessor
 }
 
 export async function handleRequest(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {
@@ -141,6 +164,11 @@ export async function handleRequest(request: IncomingMessage, response: ServerRe
       // Folders are DB-only, so the gateway answers them itself and the auth worker stays unchanged.
       if (isFolderRoute(request.method ?? 'GET', pathName)) {
         await handleFolders(request, response, app, pathName)
+        return
+      }
+      // Profiles are DB-only too, so they never reach the auth worker.
+      if (isProfileRoute(pathName)) {
+        await handleProfile(request, response, app, pathName)
         return
       }
     }
@@ -318,6 +346,69 @@ async function handleFolders(
     }
   }
   const reply = await handleFolderRequest(method, pathName, body, resolved.account, app.folders)
+  sendJson(response, reply.status, reply.body)
+}
+
+async function handleProfile(
+  request: IncomingMessage,
+  response: ServerResponse,
+  app: AppContext,
+  pathName: string,
+): Promise<void> {
+  if (!authorized(request.headers.authorization, app.secret)) {
+    sendJson(response, 401, { ok: false, code: 'UNAUTHORIZED', message: 'Authorization is required.' })
+    return
+  }
+  const sessionId = request.headers['x-pocket-session']?.toString() ?? ''
+  if (!isDeviceSessionId(sessionId)) {
+    sendJson(response, 401, { ok: false, code: 'UNAUTHORIZED', message: 'Sign in on this device first.' })
+    return
+  }
+  const method = (request.method ?? 'GET').toUpperCase()
+  const resolved = await resolveFolderAccount(app, request.headers.authorization ?? '', sessionId)
+  if ('status' in resolved) {
+    sendJson(response, resolved.status, resolved.body)
+    return
+  }
+  const { userId } = resolved.account
+
+  if (pathName === '/api/profile/avatar' && (method === 'GET' || method === 'HEAD')) {
+    const image = await app.profiles.getImage(userId)
+    if (!image) {
+      sendJson(response, 404, { ok: false, code: 'NOT_FOUND', message: 'No profile photo.' })
+      return
+    }
+    response.writeHead(200, {
+      'content-type': image.mimeType,
+      'content-length': image.bytes.length,
+      'cache-control': 'private, max-age=86400',
+      etag: `"${image.updatedAt.getTime()}"`,
+    })
+    response.end(method === 'HEAD' ? undefined : Buffer.from(image.bytes))
+    return
+  }
+  if (pathName === '/api/profile/avatar' && (method === 'PUT' || method === 'POST')) {
+    let input: Buffer
+    try {
+      input = await readLimitedBody(request, MAX_AVATAR_UPLOAD_BYTES)
+    } catch {
+      sendJson(response, 413, { ok: false, code: 'IMAGE_TOO_LARGE', message: 'Use a photo under 5 MB.' })
+      return
+    }
+    const reply = await handleAvatarUpload(request.headers['content-type'], input, userId, app.profiles, app.processAvatar)
+    sendJson(response, reply.status, reply.body)
+    return
+  }
+  let body: unknown = null
+  if (method === 'PATCH') {
+    try {
+      body = await readSmallJson(request)
+    } catch {
+      sendJson(response, 400, { ok: false, code: 'INVALID_REQUEST', message: 'Send a JSON body.' })
+      return
+    }
+  }
+  const reply = await handleProfileRequest(method, pathName, body, userId, app.profiles)
   sendJson(response, reply.status, reply.body)
 }
 
@@ -884,6 +975,36 @@ function readSmallJson(request: IncomingMessage): Promise<unknown> {
       } catch {
         reject(new AppError('API_FAILED', 'The request could not be completed.'))
       }
+    })
+    request.on('error', () => reject(new AppError('API_FAILED', 'The request could not be completed.')))
+  })
+}
+
+/** Reads the whole body, rejecting (and dropping the connection) once it passes maxBytes. */
+function readLimitedBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const declared = declaredLength(request.headers['content-length'])
+    if (declared !== null && declared > maxBytes) {
+      reject(new AppError('FILE_TOO_LARGE', 'The upload is too large.'))
+      request.resume()
+      return
+    }
+    const chunks: Buffer[] = []
+    let size = 0
+    let failed = false
+    request.on('data', (chunk: Buffer) => {
+      if (failed) return
+      size += chunk.length
+      if (size > maxBytes) {
+        failed = true
+        reject(new AppError('FILE_TOO_LARGE', 'The upload is too large.'))
+        request.resume()
+        return
+      }
+      chunks.push(chunk)
+    })
+    request.on('end', () => {
+      if (!failed) resolve(Buffer.concat(chunks))
     })
     request.on('error', () => reject(new AppError('API_FAILED', 'The request could not be completed.')))
   })

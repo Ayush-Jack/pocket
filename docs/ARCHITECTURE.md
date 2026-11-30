@@ -121,7 +121,7 @@ Request pipeline in `handleRequest` (order matters):
 3. **Gateway/all only:** `handleDeviceAuth` — `POST /api/devices` (public), and for a
    `Bearer pkt_…` request: hash → `Device` lookup → rewrite to
    `Bearer SESSION_SECRET` + `x-pocket-session: <device.sessionId>`; `GET/DELETE /api/devices/current`.
-4. **Gateway/all only:** folder routes (`folders.ts`) — resolve the user by calling the worker's
+4. **Gateway/all only:** folder routes (`folders.ts`) and profile routes (`profile.ts`) — resolve the user by calling the worker's
    `GET /api/me`, then query Postgres directly.
 5. **Gateway:** proxy anything else under `/api/*` to `AUTH_WORKER_URL` (45 s timeout; GET/HEAD
    retried 3× on 502/503/504 with 800 ms × attempt backoff; otherwise `502 UPSTREAM_FAILED`).
@@ -140,6 +140,7 @@ Key modules:
 | `device-sessions.ts` | One TDLib client per session id under `TDLIB_DATA_DIR/sessions/<id>/{database,files}`; evicts **unready** sessions after 10 min idle |
 | `device-tokens.ts` | `pkt_` token generation (32 random bytes, base64url), SHA-256 hashing, lookup, revoke, `lastSeenAt` throttled to 5 min |
 | `folders.ts` | Folder CRUD + move, validation, error codes |
+| `profile.ts`, `avatar-image.ts` | Display name + avatar (emoji / photo / initials); photos shrunk with `sharp` to a 256×256 JPEG ≤ 100 KB stored in `UserProfile` |
 | `file-name.ts` | `sanitizeFileName`, `mimeTypeFor` |
 | `thumbnail-cache.ts`, `thumbnail-jobs.ts` | Upstash meta/lock/queue; Telegram-thumbnail download jobs |
 | `runtime-config.ts` | Loads root `.env`, Telegram config, data dir, encryption key, Redis config |
