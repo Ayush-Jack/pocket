@@ -5,12 +5,27 @@ import { SIGNED_OUT_MESSAGE, parseUploadResult } from './api'
 import type { DriveFile, PickedFile } from './files'
 
 /** Uploads one picked file as raw bytes straight to the gateway (same body the web sends). */
-export async function uploadPicked(client: PocketClient, picked: PickedFile): Promise<Result<DriveFile>> {
+export async function uploadPicked(
+  client: PocketClient,
+  picked: PickedFile,
+  onProgress?: (bytesSent: number, totalBytes: number) => void,
+  /** When set, the saved file is moved into this folder (uploads always land in My Drive first). */
+  folderId?: string | null,
+): Promise<Result<DriveFile>> {
   const request = client.uploadRequest(picked.name)
   try {
-    const result = await new File(picked.uri).upload(request.url, { headers: request.headers, httpMethod: 'POST' })
+    const result = await new File(picked.uri).upload(request.url, {
+      headers: request.headers,
+      httpMethod: 'POST',
+      onProgress: onProgress ? ({ bytesSent, totalBytes }) => onProgress(bytesSent, totalBytes) : undefined,
+    })
     if (await client.noteResponse(result.status, result.body)) return { ok: false, message: SIGNED_OUT_MESSAGE }
-    return parseUploadResult(result.status, result.body)
+    const saved = parseUploadResult(result.status, result.body)
+    if (!saved.ok || !saved.data || !folderId) return saved
+    const moved = await client.moveFiles([saved.data.id], folderId)
+    return moved.ok
+      ? { ok: true, data: { ...saved.data, folderId } }
+      : { ok: false, message: 'Saved in My Drive, but not moved into the folder.' }
   } catch {
     return { ok: false, message: 'The file was not saved.' }
   }

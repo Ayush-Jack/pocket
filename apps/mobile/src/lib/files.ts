@@ -82,3 +82,13 @@ export function splitBySize<T extends { size: number }>(list: T[]): { allowed: T
 export function itemCount(count: number): string {
   return count === 1 ? '1 item' : `${count} items`
 }
+
+/**
+ * Upload progress as 0..1, or null when it moved less than 1% since `last`
+ * (progress events can fire hundreds of times; this keeps re-renders cheap).
+ */
+export function nextProgress(last: number, sent: number, total: number): number | null {
+  if (total <= 0) return null
+  const fraction = Math.min(1, Math.max(0, sent / total))
+  return fraction - last >= 0.01 || (fraction === 1 && last < 1) ? fraction : null
+}

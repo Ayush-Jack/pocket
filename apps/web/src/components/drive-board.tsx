@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useFormStatus } from 'react-dom'
-import { deleteAction } from '@/app/actions'
+import { deleteAction, moveFilesAction } from '@/app/actions'
+import { FolderStrip, FolderToolbar, MoveToFolder } from '@/components/drive-folders'
 import { Logo } from '@/components/logo'
 import { reducedMotion } from '@/components/smooth-scroll'
-import type { Account, DriveFile } from '@/lib/drive-api'
+import type { Account, DriveFile, DriveFolder } from '@/lib/drive-api'
 import { MAX_UPLOAD_BYTES } from '@telegram-drive/types'
 import gsap from 'gsap'
 
@@ -22,19 +23,31 @@ export function DriveBoard({
   account,
   files,
   view,
+  folders = [],
+  folder = null,
 }: {
   account: Account
   files: DriveFile[]
   view: string
+  folders?: DriveFolder[]
+  folder?: string | null
 }) {
   const router = useRouter()
   const active = views.some((item) => item.id === view) ? view : 'all'
-  const visible = files.filter((file) => file.status !== 'DELETED' && matchesView(file.mimeType, active))
+  const currentFolder = folders.find((item) => item.id === folder) ?? null
+  const visible = files.filter(
+    (file) =>
+      file.status !== 'DELETED' &&
+      matchesView(file.mimeType, active) &&
+      (!currentFolder || file.folderId === currentFolder.id),
+  )
+  const move = { rootFolderId: account.folderId, folders }
   const media = active === 'documents' ? [] : visible.filter((file) => isMedia(file.mimeType))
   const documents = visible.filter((file) => !isMedia(file.mimeType))
-  const title = views.find((item) => item.id === active)?.label ?? 'All files'
+  const viewLabel = views.find((item) => item.id === active)?.label ?? 'All files'
+  const title = currentFolder ? (active === 'all' ? currentFolder.name : `${currentFolder.name} · ${viewLabel}`) : viewLabel
   const [opened, setOpened] = useState<DriveFile | null>(null)
-  const shown = `${active}:${visible.map((file) => file.id).join(',')}`
+  const shown = `${active}:${currentFolder?.id ?? ''}:${visible.map((file) => file.id).join(',')}`
 
   useEffect(() => {
     const refreshOnFocus = () => {
@@ -122,7 +135,7 @@ export function DriveBoard({
         >
           {views.map((item) => {
             const isCurrent = item.id === active
-            const href = item.id === 'all' ? '/drive' : `/drive?view=${item.id}`
+            const href = driveHref(item.id, currentFolder?.id ?? null)
             return (
               <Link
                 key={item.id}
@@ -139,11 +152,19 @@ export function DriveBoard({
           })}
         </nav>
 
-        <UploadForm />
+        {currentFolder ? <FolderToolbar folder={currentFolder} /> : null}
+
+        <UploadForm folderId={currentFolder?.id ?? null} folderName={currentFolder?.name ?? null} />
       </header>
 
+      {!currentFolder && active === 'all' ? <FolderStrip folders={folders} /> : null}
+
       {visible.length === 0 ? (
-        <p data-drive-rise="" className="clay px-6 py-8 text-[var(--muted)]">Nothing is in this view yet. Upload a file to keep it in your account.</p>
+        <p data-drive-rise="" className="clay px-6 py-8 text-[var(--muted)]">
+          {currentFolder
+            ? 'This folder is empty. Upload here, or move files in with the Folder menu on any file.'
+            : 'Nothing is in this view yet. Upload a file to keep it in your account.'}
+        </p>
       ) : (
         <>
           {media.length > 0 ? (
@@ -156,7 +177,7 @@ export function DriveBoard({
           {documents.length > 0 ? (
             <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {documents.map((file) => (
-                <FileCard key={file.id} file={file} view={active} />
+                <FileCard key={file.id} file={file} view={active} move={move} />
               ))}
             </ul>
           ) : null}
@@ -166,12 +187,21 @@ export function DriveBoard({
         <MediaViewer
           file={opened}
           media={media}
+          move={move}
           onSelect={(next) => setOpened(next)}
           onClose={() => setOpened(null)}
         />
       ) : null}
     </section>
   )
+}
+
+function driveHref(view: string, folderId: string | null): string {
+  const params = new URLSearchParams()
+  if (folderId) params.set('folder', folderId)
+  if (view !== 'all') params.set('view', view)
+  const query = params.toString()
+  return query ? `/drive?${query}` : '/drive'
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -204,7 +234,7 @@ function fileKey(file: File): string {
 
 type QueuedStatus = 'ready' | 'saving' | 'saved' | 'failed'
 
-function UploadForm() {
+function UploadForm({ folderId, folderName }: { folderId: string | null; folderName: string | null }) {
   const router = useRouter()
   const [message, setMessage] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -266,7 +296,7 @@ function UploadForm() {
         setSaving(true)
         void uploadFiles(files, setMessage, (key, status) => {
           setFileState((current) => ({ ...current, [key]: status }))
-        }).then(({ saved, failedKeys }) => {
+        }, folderId).then(({ saved, failedKeys }) => {
           if (saved > 0) {
             router.refresh()
           }
@@ -336,7 +366,11 @@ function UploadForm() {
             </span>
             <div className="min-w-0">
               <p className="font-[family-name:var(--font-display)] text-base font-medium leading-snug text-[var(--ink)] sm:text-lg">
-                {dragging ? 'Drop files to add them to Pocket' : 'Drop files here, or choose from your device'}
+                {dragging
+                  ? `Drop files to add them to ${folderName ?? 'Pocket'}`
+                  : folderName
+                    ? `Drop files into ${folderName}, or choose from your device`
+                    : 'Drop files here, or choose from your device'}
               </p>
               <p className="mt-0.5 font-[family-name:var(--font-mono)] text-[11px] text-[var(--muted)] sm:text-xs">
                 Photos, videos, and documents · Up to 2 GB per file ·
@@ -550,6 +584,7 @@ async function uploadFiles(
   files: File[],
   setMessage: (message: string | null) => void,
   onStatus: (key: string, status: QueuedStatus) => void,
+  folderId: string | null,
 ): Promise<{ saved: number; failedKeys: string[] }> {
   const failed: string[] = []
   const failedKeys: string[] = []
@@ -561,7 +596,9 @@ async function uploadFiles(
     const key = fileKey(file)
     onStatus(key, 'saving')
     setMessage(`Saving ${file.name} (${index + 1} of ${files.length})…`)
-    const ok = await uploadSingleFileWithRetry(file, direct)
+    const savedId = await uploadSingleFileWithRetry(file, direct)
+    // Uploads land in My Drive; a second call files them into the open folder.
+    const ok = savedId !== null && (!folderId || (await moveFilesAction([savedId], folderId)).ok)
     if (ok) {
       saved += 1
       onStatus(key, 'saved')
@@ -603,7 +640,7 @@ async function readDirectTarget(): Promise<{ uploadUrl: string; ticket: string }
 async function uploadSingleFileWithRetry(
   file: File,
   direct: { uploadUrl: string; ticket: string } | null,
-): Promise<boolean> {
+): Promise<string | null> {
   const safeHeaderName = encodeURIComponent(file.name)
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (direct) {
@@ -616,8 +653,8 @@ async function uploadSingleFileWithRetry(
           },
           body: file,
         })
-        const directJson = (await directResponse.json()) as { ok?: boolean }
-        if (directJson.ok) return true
+        const directJson = (await directResponse.json()) as { ok?: boolean; file?: { id?: string } }
+        if (directJson.ok && directJson.file?.id) return directJson.file.id
       } catch {
         // Fall through to same-origin proxy on network/CORS errors.
       }
@@ -629,8 +666,8 @@ async function uploadSingleFileWithRetry(
         headers: { 'x-file-name': safeHeaderName },
         body: file,
       })
-      const proxyJson = (await proxyResponse.json()) as { ok?: boolean }
-      if (proxyJson.ok) return true
+      const proxyJson = (await proxyResponse.json()) as { ok?: boolean; file?: { id?: string } }
+      if (proxyJson.ok && proxyJson.file?.id) return proxyJson.file.id
     } catch {
       // Retry on transient disconnect.
     }
@@ -639,7 +676,7 @@ async function uploadSingleFileWithRetry(
       await new Promise((resolve) => setTimeout(resolve, 900))
     }
   }
-  return false
+  return null
 }
 
 function MediaTile({ file, onOpen }: { file: DriveFile; onOpen: () => void }) {
@@ -700,11 +737,13 @@ function MediaTile({ file, onOpen }: { file: DriveFile; onOpen: () => void }) {
 function MediaViewer({
   file,
   media,
+  move,
   onSelect,
   onClose,
 }: {
   file: DriveFile
   media: DriveFile[]
+  move: MoveOptions
   onSelect: (file: DriveFile) => void
   onClose: () => void
 }) {
@@ -843,6 +882,7 @@ function MediaViewer({
             <a className="clay-pill bg-[var(--accent)] px-4 py-2 text-sm font-medium" href={`/files/${file.id}/download`}>
               Download
             </a>
+            <MoveToFolder fileId={file.id} currentFolderId={file.folderId} {...move} onMoved={setMessage} />
             <form
               action={async (formData) => {
                 const result = await deleteAction(formData)
@@ -864,7 +904,9 @@ function MediaViewer({
   )
 }
 
-function FileCard({ file, view }: { file: DriveFile; view: string }) {
+type MoveOptions = { rootFolderId: string; folders: DriveFolder[] }
+
+function FileCard({ file, view, move }: { file: DriveFile; view: string; move: MoveOptions }) {
   const [message, setMessage] = useState<string | null>(null)
   const ext = file.name.includes('.') ? file.name.split('.').pop()?.toUpperCase().slice(0, 4) || 'FILE' : 'FILE'
 
@@ -888,6 +930,7 @@ function FileCard({ file, view }: { file: DriveFile; view: string }) {
         <a className="clay-pill bg-[var(--clay)] px-3.5 py-2 text-sm font-medium" href={`/files/${file.id}/download`}>
           Download
         </a>
+        <MoveToFolder fileId={file.id} currentFolderId={file.folderId} {...move} onMoved={setMessage} />
         <form
           action={async (formData) => {
             const result = await deleteAction(formData)

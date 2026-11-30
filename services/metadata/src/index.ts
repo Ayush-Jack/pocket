@@ -1,6 +1,15 @@
 export { buildFileReference, type FileReferenceInput } from './file-reference'
 export {
   createDevice,
+  createUserFolder,
+  deleteUserFolder,
+  findUserFolderByName,
+  FolderExistsError,
+  listFolderFiles,
+  listUserFolders,
+  moveUserFiles,
+  renameUserFolder,
+  userOwnsFolder,
   createMetadataClient,
   createUploadedFile,
   findDeviceByTokenHash,
@@ -19,4 +28,5 @@ export {
   type StoredAccount,
   type StoredDevice,
   type StoredFile,
+  type StoredFolder,
 } from './repository'

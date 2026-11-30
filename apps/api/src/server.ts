@@ -10,16 +10,24 @@ import {
   createDevice,
   createMetadataClient,
   createUploadedFile,
+  createUserFolder,
+  deleteUserFolder,
   findDeviceByTokenHash,
+  findUserFolderByName,
   getAccount,
   getFileForUser,
   listFiles,
+  listFolderFiles,
+  listUserFolders,
   markFileDeleted,
+  moveUserFiles,
+  renameUserFolder,
   revokeDevice,
   saveSignedInAccount,
   syncSavedMessagesFiles,
   touchDevice,
   updateFileThumbnail,
+  userOwnsFolder,
 } from '@telegram-drive/metadata'
 import { DeviceSessions } from './device-sessions'
 import {
@@ -31,6 +39,7 @@ import {
   type DeviceStore,
 } from './device-tokens'
 import { mimeTypeFor, sanitizeFileName } from './file-name'
+import { handleFolderRequest, isFolderRoute, type FolderAccount, type FolderStore } from './folders'
 import { isDeviceSessionId, loadEnvFile, readThumbnailRuntimeConfig, repoRoot, sessionRuntimeConfig } from './runtime-config'
 import { ThumbnailCache } from './thumbnail-cache'
 import { drainThumbnailQueue } from './thumbnail-jobs'
@@ -64,9 +73,19 @@ async function main(): Promise<void> {
     touch: (id, seenAt) => touchDevice(prisma, id, seenAt),
     revoke: (id, revokedAt) => revokeDevice(prisma, id, revokedAt),
   }
+  const folders: FolderStore = {
+    list: (userId, rootId) => listUserFolders(prisma, userId, rootId),
+    findByName: (userId, rootId, name) => findUserFolderByName(prisma, userId, rootId, name),
+    create: (userId, rootId, name) => createUserFolder(prisma, userId, rootId, name),
+    rename: (userId, rootId, id, name) => renameUserFolder(prisma, userId, rootId, id, name),
+    remove: (userId, rootId, id) => deleteUserFolder(prisma, userId, rootId, id),
+    owns: (userId, rootId, folderId) => userOwnsFolder(prisma, userId, rootId, folderId),
+    moveFiles: (userId, fileIds, folderId) => moveUserFiles(prisma, userId, fileIds, folderId),
+    listFiles: (userId, folderId) => listFolderFiles(prisma, userId, folderId),
+  }
 
   const server = createServer((request, response) => {
-    void handleRequest(request, response, { secret, sessions, prisma, thumbnailCache, mode, authWorkerUrl, devices })
+    void handleRequest(request, response, { secret, sessions, prisma, thumbnailCache, mode, authWorkerUrl, devices, folders })
   })
 
   const shutdown = async () => {
@@ -97,6 +116,7 @@ export interface AppContext {
   mode: ServiceMode
   authWorkerUrl: string
   devices: DeviceStore
+  folders: FolderStore
 }
 
 export async function handleRequest(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {
@@ -118,6 +138,11 @@ export async function handleRequest(request: IncomingMessage, response: ServerRe
       const next = await handleDeviceAuth(request, response, app, pathName)
       if (next === null) return
       pathName = next
+      // Folders are DB-only, so the gateway answers them itself and the auth worker stays unchanged.
+      if (isFolderRoute(request.method ?? 'GET', pathName)) {
+        await handleFolders(request, response, app, pathName)
+        return
+      }
     }
     if (app.mode === 'gateway' && pathName.startsWith('/api/')) {
       await proxyToAuthWorker(request, response, app)
@@ -260,6 +285,82 @@ async function handleDeviceAuth(
   }
   sendJson(response, 404, { ok: false, code: 'NOT_FOUND', message: 'Not found.' })
   return null
+}
+
+async function handleFolders(
+  request: IncomingMessage,
+  response: ServerResponse,
+  app: AppContext,
+  pathName: string,
+): Promise<void> {
+  if (!authorized(request.headers.authorization, app.secret)) {
+    sendJson(response, 401, { ok: false, code: 'UNAUTHORIZED', message: 'Authorization is required.' })
+    return
+  }
+  const sessionId = request.headers['x-pocket-session']?.toString() ?? ''
+  if (!isDeviceSessionId(sessionId)) {
+    sendJson(response, 401, { ok: false, code: 'UNAUTHORIZED', message: 'Sign in on this device first.' })
+    return
+  }
+  const resolved = await resolveFolderAccount(app, request.headers.authorization ?? '', sessionId)
+  if ('status' in resolved) {
+    sendJson(response, resolved.status, resolved.body)
+    return
+  }
+  const method = (request.method ?? 'GET').toUpperCase()
+  let body: unknown = null
+  if (method === 'POST' || method === 'PATCH') {
+    try {
+      body = await readSmallJson(request)
+    } catch {
+      sendJson(response, 400, { ok: false, code: 'INVALID_REQUEST', message: 'Send a JSON body.' })
+      return
+    }
+  }
+  const reply = await handleFolderRequest(method, pathName, body, resolved.account, app.folders)
+  sendJson(response, reply.status, reply.body)
+}
+
+/**
+ * Who is signed in on this session. The gateway has no Telegram client, so it asks the worker's
+ * existing GET /api/me (retrying while a free worker wakes up); "all" mode checks locally.
+ */
+async function resolveFolderAccount(
+  app: AppContext,
+  authorization: string,
+  sessionId: string,
+): Promise<{ account: FolderAccount } | { status: number; body: Record<string, unknown> }> {
+  const notSignedIn = { status: 401, body: { ok: false, code: 'NOT_AUTHORIZED', message: 'Sign in with your Telegram account first.' } }
+  if (app.mode !== 'gateway') {
+    const service = await app.sessions.get(sessionId)
+    if (!serviceReady(service)) return notSignedIn
+    const account = await ensureAccount(app, service, sessionId)
+    return { account: { userId: account.userId, folderId: account.folderId } }
+  }
+  const unavailable = { status: 502, body: { ok: false, code: 'UPSTREAM_FAILED', message: 'Auth worker is unavailable.' } }
+  if (!app.authWorkerUrl) {
+    return { status: 500, body: { ok: false, code: 'CONFIG_MISSING', message: 'Set AUTH_WORKER_URL for gateway mode.' } }
+  }
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const upstream = await fetch(new URL('/api/me', app.authWorkerUrl), {
+        headers: { authorization, 'x-pocket-session': sessionId },
+        signal: AbortSignal.timeout(45_000),
+      })
+      if (upstream.status === 401) return notSignedIn
+      if (upstream.ok) {
+        const payload = (await upstream.json()) as { account?: { userId?: unknown; folderId?: unknown } }
+        const { userId, folderId } = payload.account ?? {}
+        if (typeof userId === 'string' && typeof folderId === 'string') return { account: { userId, folderId } }
+        return unavailable
+      }
+      if (upstream.status !== 502 && upstream.status !== 503 && upstream.status !== 504) return unavailable
+    } catch {
+      // Network error or timeout while the worker wakes; retry below.
+    }
+    if (attempt < 3) await sleep(800 * attempt)
+  }
+  return unavailable
 }
 
 async function proxyToAuthWorker(request: IncomingMessage, response: ServerResponse, app: AppContext): Promise<void> {

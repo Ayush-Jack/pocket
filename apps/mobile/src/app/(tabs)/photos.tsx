@@ -1,10 +1,12 @@
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { useCallback } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { HomeBar, NAV_CLEARANCE } from '../../components/headers'
-import { GridSkeleton, MediaGrid } from '../../components/media-grid'
-import { isMedia, itemCount, visibleFiles } from '../../lib/files'
+import { BootLoader } from '../../components/boot-loader'
+import { MediaGrid } from '../../components/media-grid'
+import { isMedia, itemCount, visibleFiles, type DriveFile } from '../../lib/files'
 import { tap } from '../../lib/haptics'
 import { openViewer } from '../../lib/navigation'
 import { usePocket } from '../../state/pocket'
@@ -17,6 +19,7 @@ export default function Photos() {
   const media = visibleFiles(drive?.files ?? [], 'all').filter((file) => isMedia(file.mimeType))
   const status = drive ? `${itemCount(media.length)} · Backed up to Telegram` : loadingDrive ? 'Loading…' : (driveError ?? 'Connecting…')
   const initial = (drive?.account.folderName.trim()[0] ?? 'P').toUpperCase()
+  const open = useCallback((file: DriveFile) => openViewer(file, 'all'), [])
 
   return (
     <View style={styles.root}>
@@ -36,7 +39,7 @@ export default function Photos() {
             {driveError}
           </Text>
         ) : (
-          <GridSkeleton />
+          <BootLoader message="Loading your photos…" background={colors.clay} />
         )
       ) : media.length === 0 ? (
         <Text style={[text.muted, styles.message]}>No photos or videos yet. Tap + to back some up to your Telegram.</Text>
@@ -44,7 +47,7 @@ export default function Photos() {
         <MediaGrid
           files={media}
           client={client}
-          onOpen={(file) => openViewer(file, 'all')}
+          onOpen={open}
           refreshing={loadingDrive}
           onRefresh={() => void refresh()}
           bottomInset={NAV_CLEARANCE + insets.bottom}

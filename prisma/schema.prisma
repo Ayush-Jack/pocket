@@ -88,6 +88,8 @@ model File {
   updatedAt         DateTime     @updatedAt
   uploadJobs        UploadJob[]
   downloadJobs      DownloadJob[]
+
+  @@index([userId, folderId])
 }
 
 model UploadJob {
