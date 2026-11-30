@@ -19,7 +19,8 @@
     "@telegram-drive/metadata": "*",
     "@telegram-drive/telegram": "*",
     "@telegram-drive/types": "*",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

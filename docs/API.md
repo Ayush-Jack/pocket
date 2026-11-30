@@ -86,6 +86,11 @@ Future: cursor pagination (`?cursor=&limit=`) once libraries grow (not built).
 // PublicFolder
 { id: string; name: string; fileCount: number; createdAt: string; updatedAt: string }
 
+// PublicProfile
+{ name: string /* displayName ?? telegramName */; displayName: string | null; telegramName: string;
+  initials: string; avatar: 'initials' | 'emoji' | 'image'; avatarEmoji: string | null;
+  avatarVersion: string /* changes on every profile change; use it to bust a cached photo */ }
+
 // PublicDevice
 { id: string; name: string; platform: 'ios' | 'android'; createdAt: string; lastSeenAt: string | null }
 ```
@@ -119,6 +124,11 @@ A = all-in-one local mode answers everything. **Auth:** S = server secret, D = d
 | 19 | `DELETE /api/folders/:id` | G | S/D | Delete folder (files → root) |
 | 20 | `GET /api/folders/:id/files` | G | S/D | Files in a folder (or root) |
 | 21 | `POST /api/files/move` | G | S/D | Move files to a folder / root |
+| 22 | `GET /api/profile` | G | S/D | Display name + avatar |
+| 23 | `PATCH /api/profile` | G | S/D | Change display name and/or emoji avatar |
+| 24 | `GET`/`HEAD /api/profile/avatar` | G | S/D | Profile photo (JPEG) |
+| 25 | `PUT /api/profile/avatar` | G | S/D | Upload a profile photo (raw body) |
+| 26 | `DELETE /api/profile/avatar` | G | S/D | Back to initials (clears photo and emoji) |
 | — | anything else under `/api/` | W | S/D | `404 NOT_FOUND` |
 
 ### 4.1 Health
@@ -224,7 +234,23 @@ All folder routes also return: `400 INVALID_REQUEST` (bad JSON), `401 UNAUTHORIZ
 `401 NOT_AUTHORIZED`, `405 METHOD_NOT_ALLOWED`, `502 UPSTREAM_FAILED` (worker unavailable),
 `500 CONFIG_MISSING` (gateway without `AUTH_WORKER_URL`).
 
-### 4.7 Gateway proxy behaviour
+### 4.7 Profile (gateway)
+DB-only, so the gateway answers these itself (same account lookup as folders: the worker's
+`GET /api/me`); nothing changes on the auth worker. Every response with a profile is
+`200 { ok, profile: PublicProfile }`.
+
+| Endpoint | Request | Errors |
+|---|---|---|
+| `GET /api/profile` | — | `404 NOT_FOUND` (no user row) |
+| `PATCH /api/profile` | JSON with `displayName` and/or `avatarEmoji`. `displayName`: trimmed, inner whitespace collapsed, 1–40 characters, no control/bidi characters; `null` or `""` resets to the Telegram name. `avatarEmoji`: exactly one emoji grapheme (ZWJ sequences, skin tones, flags OK); it replaces any photo; `null` clears it | `400 INVALID_DISPLAY_NAME`, `400 INVALID_EMOJI`, `400 INVALID_REQUEST` (bad JSON or neither field) |
+| `GET /api/profile/avatar` | — → binary `image/jpeg`, `cache-control: private, max-age=86400`, `etag` | `404 NOT_FOUND` (no photo) |
+| `PUT /api/profile/avatar` | Raw body, `content-type` `image/jpeg`, `image/png`, `image/webp` or `image/gif`, ≤ 5 MiB. The API center-crops it, shrinks it to 256×256, strips metadata (EXIF/GPS) and stores a JPEG ≤ 100 KB; it replaces any emoji | `400 INVALID_IMAGE` (wrong type or not decodable), `413 IMAGE_TOO_LARGE` |
+| `DELETE /api/profile/avatar` | — | — |
+
+Profile routes also return `401 UNAUTHORIZED`, `401 NOT_AUTHORIZED`, `405 METHOD_NOT_ALLOWED`,
+`502 UPSTREAM_FAILED`, `500 CONFIG_MISSING` like folders.
+
+### 4.8 Gateway proxy behaviour
 - Everything under `/api/*` not handled above is streamed to `AUTH_WORKER_URL` with the same
   method, path, query and headers (after device-token rewrite).
 - `GET`/`HEAD`/`OPTIONS` are retried up to 3 times on `502/503/504` or network errors
@@ -260,17 +286,21 @@ Server actions (`apps/web/src/app/actions.ts`, called from React, not HTTP-stabl
 |---|---|---|---|
 | `UNAUTHORIZED` | 401 | G, W | Missing/invalid server secret, ticket or session id |
 | `DEVICE_SIGNED_OUT` | 401 | G | Device token unknown or revoked → app must sign in again |
-| `NOT_AUTHORIZED` | 401 | W, G folders | Telegram sign-in not complete for this session |
+| `NOT_AUTHORIZED` | 401 | W, G folders/profile | Telegram sign-in not complete for this session |
 | `INVALID_DEVICE` | 400 | G | Bad `{name, platform}` |
-| `INVALID_REQUEST` | 400 | G folders | Body is not JSON |
+| `INVALID_REQUEST` | 400 | G folders/profile | Body is not JSON (or a profile PATCH with no fields) |
+| `INVALID_DISPLAY_NAME` | 400 | G | Display name rule failed |
+| `INVALID_EMOJI` | 400 | G | `avatarEmoji` is not a single emoji |
+| `INVALID_IMAGE` | 400 | G | Avatar upload is not a JPEG/PNG/WebP/GIF image |
 | `INVALID_FOLDER_NAME` | 400 | G | Folder name rule failed |
 | `INVALID_FILES` | 400 | G | `fileIds` empty, > 200 or not strings |
 | `INVALID_FILE_NAME` | 400 | W | Unusable file name |
 | `AUTH_NOT_WAITING` | 400* | W | Value sent when Telegram isn't asking (*inside `POST /api/auth` it is a 200 `ok:false`) |
 | `NOT_FOUND` | 404 | G, W | Unknown route, file or folder (or not owned) |
-| `METHOD_NOT_ALLOWED` | 405 | G | Wrong method on a folder route |
+| `METHOD_NOT_ALLOWED` | 405 | G | Wrong method on a folder or profile route |
 | `FOLDER_EXISTS` | 409 | G | Duplicate folder name |
 | `FILE_TOO_LARGE` | 413 | W, web | > 2000 MiB |
+| `IMAGE_TOO_LARGE` | 413 | G | Avatar upload > 5 MiB |
 | (no body) | 416 | W | Range not satisfiable |
 | `CONFIG_MISSING` | 500 | G, W boot | `SESSION_SECRET` < 16 chars, `DATABASE_URL` or `AUTH_WORKER_URL` missing |
 | `API_FAILED` | 500 | G, W | Unexpected error / bad small JSON |

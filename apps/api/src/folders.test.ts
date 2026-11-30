@@ -216,6 +216,10 @@ describe('gateway folder routes', () => {
       authWorkerUrl: worker.base,
       devices: {} as AppContext['devices'],
       folders: store,
+      profiles: {} as AppContext['profiles'],
+      processAvatar: async () => {
+        throw new Error('unused')
+      },
     }
     const gateway = await listen((req, res) => void handleRequest(req, res, app))
     try {
