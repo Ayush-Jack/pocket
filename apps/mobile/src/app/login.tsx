@@ -20,7 +20,7 @@ export default function Login() {
 
   const apply = useCallback((next: AuthStatus) => {
     if (next.ready) {
-      router.replace('/drive')
+      router.replace('/photos')
       return
     }
     setStatus(next)
