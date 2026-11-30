@@ -1,11 +1,12 @@
 import { useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { useCallback } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { FileList } from '../../components/file-list'
 import { SubHeader } from '../../components/headers'
 import { MediaGrid } from '../../components/media-grid'
-import { toView, views, visibleFiles } from '../../lib/files'
+import { toView, views, visibleFiles, type DriveFile } from '../../lib/files'
 import { openViewer } from '../../lib/navigation'
 import { usePocket } from '../../state/pocket'
 import { colors, text } from '../../theme'
@@ -17,6 +18,7 @@ export default function Collection() {
   const { client, drive, loadingDrive, refresh } = usePocket()
   const files = visibleFiles(drive?.files ?? [], view)
   const title = views.find((item) => item.id === view)?.label ?? 'All files'
+  const open = useCallback((file: DriveFile) => openViewer(file, view), [view])
   const empty = <Text style={[text.muted, styles.message]}>Nothing here yet.</Text>
 
   return (
@@ -30,7 +32,7 @@ export default function Collection() {
           <MediaGrid
             files={files}
             client={client}
-            onOpen={(file) => openViewer(file, view)}
+            onOpen={open}
             refreshing={loadingDrive}
             onRefresh={() => void refresh()}
             bottomInset={insets.bottom + 16}
