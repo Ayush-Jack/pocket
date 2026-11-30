@@ -69,3 +69,18 @@ npm run typecheck -w @telegram-drive/mobile
 npm run test -w @telegram-drive/mobile
 cd apps/mobile && EXPO_PUBLIC_API_URL=https://example.com npx expo export --platform android
 ```
+
+## Over-the-air updates (EAS Update)
+
+Builds from the `preview` profile listen on the `preview` channel, and `production` builds listen on `production`.
+The app checks for an update when it launches and applies it on the next launch.
+
+```bash
+cd apps/mobile
+npx eas-cli@latest update --channel preview --environment preview --message "What changed"
+```
+
+OTA can only ship JS/TS code and assets. Anything native needs a new build, and you need to bump `expo.version` in `app.json`
+(the `runtimeVersion` follows `appVersion`) so old binaries don't get incompatible updates. Native changes include
+adding or upgrading a package with native code, config plugins, `app.json` native fields (icons, splash, permissions,
+package id), and the Expo SDK version.
